@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#2f6fde" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Despesas" />
+  <link rel="apple-touch-icon" href="icone.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <title>Despesas de Casa</title>
+  <link rel="stylesheet" href="style.css?v=1" />
+</head>
+<body>
+  <header>
+    <h1>🏠 Despesas de Casa</h1>
+    <div class="mes" id="navMes" hidden>
+      <button id="mesAnterior" aria-label="Mês anterior">‹</button>
+      <span id="mesAtual"></span>
+      <button id="mesProximo" aria-label="Próximo mês">›</button>
+    </div>
+  </header>
+
+  <!-- Tela de senha: os dados publicados ficam criptografados -->
+  <section id="telaSenha" class="bloqueio">
+    <form id="formSenha" class="painel">
+      <h2>Entrar</h2>
+      <p class="sub">Os dados estão criptografados. Digite a senha da casa.</p>
+      <input type="password" id="senha" placeholder="Senha" autocomplete="current-password" required />
+      <label class="check"><input type="checkbox" id="lembrar" checked /> Lembrar neste aparelho</label>
+      <button type="submit">Abrir</button>
+      <p id="erroSenha" class="erro" role="alert" hidden></p>
+      <hr />
+      <p class="sub">Sem internet ou sem o Mac? Abra o arquivo direto do iCloud Drive
+        (Gestão de Despesas › Comprovantes › _controle_comprovantes.json).</p>
+      <label class="secundario botao-arquivo">Abrir arquivo do iCloud
+        <input type="file" id="arquivoLocal" accept=".json,application/json,text/plain" hidden />
+      </label>
+    </form>
+  </section>
+
+  <div id="conta" class="conta" hidden>
+    <span id="origem"></span>
+    <span class="conta-botoes">
+      <button id="btnAtualizar" type="button" class="secundario">Atualizar</button>
+      <button id="btnSair" type="button" class="secundario">Sair</button>
+    </span>
+  </div>
+
+  <main id="painel" hidden>
+    <section class="resumo">
+      <div class="card">
+        <span class="rotulo">Total do mês</span>
+        <strong id="totalMes">$0.00</strong>
+        <small id="totalCompras" class="rodape-card"></small>
+      </div>
+      <div class="card">
+        <span class="rotulo">Cai neste mês (com parcelas)</span>
+        <strong id="totalFluxoMes" class="alerta">$0.00</strong>
+        <small class="rodape-card">parcelas de compras anteriores incluídas</small>
+      </div>
+      <div class="card">
+        <span class="rotulo">Falta lançar</span>
+        <strong id="totalPendente" class="alerta">0</strong>
+        <small id="valorPendente" class="rodape-card"></small>
+      </div>
+      <div class="card">
+        <span class="rotulo">Mês anterior</span>
+        <strong id="comparacao">—</strong>
+        <small id="totalAnterior" class="rodape-card"></small>
+      </div>
+    </section>
+
+    <p id="avisoMoedas" class="aviso" hidden></p>
+
+    <section class="painel">
+      <h2>Fluxo de pagamento</h2>
+      <p class="sub">Quanto cai em cada mês, por cartão. Compras parceladas são divididas igualmente
+        a partir do mês da compra. Toque num mês para ver os lançamentos.</p>
+      <div id="fluxoLegenda" class="fluxo-legenda"></div>
+      <div id="fluxo"></div>
+    </section>
+
+    <div class="duas-colunas">
+      <section class="painel">
+        <h2>Por categoria</h2>
+        <div id="categorias"></div>
+      </section>
+      <section class="painel">
+        <h2>Por pessoa</h2>
+        <div id="pessoas"></div>
+      </section>
+    </div>
+
+    <section class="painel">
+      <div class="lista-topo">
+        <h2>Lançamentos</h2>
+        <div class="filtros">
+          <input type="search" id="busca" placeholder="Buscar..." />
+          <select id="filtroCategoria"><option value="">Todas as categorias</option></select>
+          <select id="filtroPessoa"><option value="">Todos</option></select>
+          <select id="filtroStatus">
+            <option value="">Lançados e não</option>
+            <option value="pendente">Falta lançar</option>
+            <option value="lancado">Já lançados</option>
+          </select>
+        </div>
+      </div>
+      <ul id="lista"></ul>
+      <p id="vazio" class="vazio">Nenhuma despesa neste mês.</p>
+    </section>
+
+    <section class="painel rodape">
+      <button id="btnExportar" class="secundario">Exportar mês (CSV)</button>
+      <label class="secundario botao-arquivo">Abrir arquivo do iCloud
+        <input type="file" id="arquivoLocal2" accept=".json,application/json,text/plain" hidden />
+      </label>
+    </section>
+  </main>
+
+  <script type="module" src="app.js?v=1"></script>
+</body>
+</html>

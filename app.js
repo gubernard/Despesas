@@ -1,0 +1,467 @@
+// Dashboard de despesas da casa (somente leitura).
+// Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
+// "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
+// criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
+import { descriptografar } from "./cripto.js";
+
+const ARQUIVO_DADOS = "data/despesas.enc";
+const ARQUIVO_DATA = "data/atualizado.txt";
+const ARQUIVO_EXEMPLO = "exemplo/controle_exemplo.json";
+const CHAVE_SENHA = "despesas-dashboard-senha";
+const MOEDA_PRINCIPAL = "MXN";
+
+const CATEGORIAS = [
+  "Supermercado", "Restaurantes e Delivery", "Casa e Manutenção", "Eletrônicos e Tecnologia",
+  "Transporte e Combustível", "Saúde e Farmácia", "Cuidados Pessoais e Beleza", "Vestuário",
+  "Educação", "Lazer e Entretenimento", "Serviços e Assinaturas", "Pets", "Outros",
+];
+
+// Cores dos cartões / formas de pagamento no fluxo (os conhecidos primeiro)
+const CORES = ["var(--serie-1)", "var(--serie-2)", "var(--serie-3)", "var(--serie-4)", "var(--serie-5)", "var(--serie-6)"];
+const ORDEM_CARTOES = ["BBVA", "Banamex", "Mercado Pago"];
+const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: "Débito", credito: "Crédito (sem banco)", outro: "Outras formas" };
+
+const $ = (id) => document.getElementById(id);
+const fmt = {};
+function moeda(v, cod = MOEDA_PRINCIPAL) {
+  fmt[cod] ||= new Intl.NumberFormat("es-MX", { style: "currency", currency: cod });
+  return fmt[cod].format(v);
+}
+
+let despesas = [];          // lista normalizada
+let mesSelecionado = chaveMes(new Date());
+let origem = null;          // "nuvem" | "arquivo" | "exemplo"
+let senhaAtual = null;
+let ultimaCarga = 0;
+
+// ---------- Datas ----------
+function chaveMes(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+function deslocarMes(chave, delta) {
+  const [a, m] = chave.split("-").map(Number);
+  return chaveMes(new Date(a, m - 1 + delta, 1));
+}
+function nomeMes(chave) {
+  const [a, m] = chave.split("-").map(Number);
+  const t = new Date(a, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+function formatarData(iso) {
+  const [a, m, d] = iso.split("-");
+  return `${d}/${m}/${a}`;
+}
+
+// ---------- Normalização do arquivo de controle ----------
+function normalizar(c, i) {
+  const dataMsg = String(c.data_mensagem || "").slice(0, 10);
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(c.data_compra || "") ? c.data_compra : dataMsg;
+  const valor = typeof c.valor_total === "number" ? c.valor_total : parseFloat(c.valor_total);
+  const banco = c.cartao && c.cartao.banco_emissor;
+  return {
+    id: c.guid_anexo || c.guid_mensagem || `item-${i}`,
+    data,
+    dataEstimada: data !== c.data_compra,
+    dataMensagem: c.data_mensagem || "",
+    local: c.local_compra || "Local não informado",
+    descricao: c.descricao_compra || "",
+    categoria: CATEGORIAS.includes(c.categoria) ? c.categoria : "Outros",
+    valor: Number.isFinite(valor) ? valor : null,
+    moeda: (c.moeda || MOEDA_PRINCIPAL).toUpperCase(),
+    parcelas: Number(c.parcelas) > 1 ? Math.round(Number(c.parcelas)) : 1,
+    cartao: banco || FORMAS[c.forma_pagamento] || "Outras formas",
+    cartaoDetalhe: c.cartao ? [c.cartao.bandeira, c.cartao.final && `final ${c.cartao.final}`].filter(Boolean).join(" ") : "",
+    forma: c.forma_pagamento || "",
+    pessoa: c.enviado_por || "—",
+    lancado: Boolean(c.lancado),
+    texto: c.origem === "mensagem_texto",
+    arquivo: c.arquivo || "",
+    observacoes: c.observacoes || "",
+  };
+}
+
+function carregarDados(json) {
+  const lista = Array.isArray(json) ? json : json && json.comprovantes;
+  if (!Array.isArray(lista)) throw new Error("o arquivo não tem a lista \"comprovantes\"");
+  despesas = lista.map(normalizar).filter((d) => d.data);
+  // Abre no mês atual; se ele estiver vazio, no mês mais recente com dados
+  const atual = chaveMes(new Date());
+  if (!despesas.some((d) => d.data.startsWith(atual)) && despesas.length) {
+    mesSelecionado = despesas.map((d) => d.data.slice(0, 7)).sort().pop();
+  } else {
+    mesSelecionado = atual;
+  }
+  preencherFiltros();
+  mostrarPainel();
+  render();
+}
+
+// ---------- Cálculos ----------
+const principal = (d) => d.valor !== null && d.moeda === MOEDA_PRINCIPAL;
+const doMes = (mes) => despesas.filter((d) => d.data.startsWith(mes));
+const soma = (lista) => lista.reduce((s, d) => s + d.valor, 0);
+
+// Distribui cada compra (em MXN) pelos meses das parcelas
+function fluxoPorMes() {
+  const meses = {};
+  despesas.filter(principal).forEach((d) => {
+    const parcela = d.valor / d.parcelas;
+    for (let p = 0; p < d.parcelas; p++) {
+      const k = deslocarMes(d.data.slice(0, 7), p);
+      const m = (meses[k] ||= {});
+      m[d.cartao] = (m[d.cartao] || 0) + parcela;
+    }
+  });
+  return meses;
+}
+
+function coresCartoes() {
+  const nomes = [...new Set(despesas.map((d) => d.cartao))];
+  nomes.sort((a, b) => {
+    const ia = ORDEM_CARTOES.indexOf(a), ib = ORDEM_CARTOES.indexOf(b);
+    if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    if (a === "Outras formas") return 1;
+    if (b === "Outras formas") return -1;
+    return a.localeCompare(b);
+  });
+  return Object.fromEntries(nomes.map((n, i) => [n, CORES[Math.min(i, CORES.length - 1)]]));
+}
+
+// ---------- Renderização ----------
+function render() {
+  $("mesAtual").textContent = nomeMes(mesSelecionado);
+  const lista = doMes(mesSelecionado);
+  const emMxn = lista.filter(principal);
+  const total = soma(emMxn);
+
+  $("totalMes").textContent = moeda(total);
+  $("totalCompras").textContent = `${lista.length} compra(s)`;
+
+  const fluxo = fluxoPorMes();
+  $("totalFluxoMes").textContent = moeda(Object.values(fluxo[mesSelecionado] || {}).reduce((s, v) => s + v, 0));
+
+  const pendentes = lista.filter((d) => !d.lancado);
+  $("totalPendente").textContent = String(pendentes.length);
+  $("valorPendente").textContent = pendentes.length ? moeda(soma(pendentes.filter(principal))) : "tudo lançado";
+
+  const anterior = soma(doMes(deslocarMes(mesSelecionado, -1)).filter(principal));
+  $("totalAnterior").textContent = `${nomeMes(deslocarMes(mesSelecionado, -1))}: ${moeda(anterior)}`;
+  const comp = $("comparacao");
+  if (anterior > 0) {
+    const pct = ((total - anterior) / anterior) * 100;
+    comp.textContent = `${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(0)}%`;
+    comp.className = pct > 0 ? "erro" : "ok";
+  } else {
+    comp.textContent = "—";
+    comp.className = "";
+  }
+
+  // Outras moedas e valores ausentes não entram nas somas
+  const outras = {};
+  lista.filter((d) => d.valor !== null && d.moeda !== MOEDA_PRINCIPAL)
+    .forEach((d) => (outras[d.moeda] = (outras[d.moeda] || 0) + d.valor));
+  const semValor = lista.filter((d) => d.valor === null).length;
+  const avisos = Object.entries(outras).map(([m, v]) => moeda(v, m));
+  if (semValor) avisos.push(`${semValor} compra(s) sem valor`);
+  $("avisoMoedas").hidden = !avisos.length;
+  $("avisoMoedas").textContent = avisos.length ? `Fora dos totais: ${avisos.join(" · ")}.` : "";
+
+  renderBarras($("categorias"), agrupar(emMxn, "categoria"), total);
+  renderBarras($("pessoas"), agrupar(emMxn, "pessoa"), total);
+  renderLista(lista);
+  renderFluxo(fluxo);
+}
+
+function agrupar(lista, campo) {
+  const s = {};
+  lista.forEach((d) => (s[d[campo]] = (s[d[campo]] || 0) + d.valor));
+  return Object.entries(s).sort((a, b) => b[1] - a[1]);
+}
+
+function renderBarras(el, ordem, total) {
+  el.innerHTML = "";
+  if (!ordem.length) {
+    el.innerHTML = '<p class="vazio">Sem dados.</p>';
+    return;
+  }
+  ordem.forEach(([nome, v]) => {
+    const pct = total ? (v / total) * 100 : 0;
+    const linha = document.createElement("div");
+    linha.className = "cat-linha";
+    linha.innerHTML = `<span></span><div class="barra"><div style="width:${pct.toFixed(1)}%"></div></div><span class="v"></span>`;
+    linha.children[0].textContent = nome;
+    linha.children[2].textContent = moeda(v);
+    linha.title = `${pct.toFixed(1)}% do total`;
+    el.appendChild(linha);
+  });
+}
+
+function renderFluxo(meses) {
+  const el = $("fluxo");
+  const leg = $("fluxoLegenda");
+  const hoje = chaveMes(new Date());
+  const chaves = Object.keys(meses).filter((k) => k >= hoje).sort();
+  leg.innerHTML = "";
+  el.innerHTML = "";
+  if (!chaves.length) {
+    el.innerHTML = '<p class="vazio">Nada a pagar daqui para frente.</p>';
+    return;
+  }
+  const cores = coresCartoes();
+  const totais = chaves.map((k) => Object.values(meses[k]).reduce((s, v) => s + v, 0));
+  const maior = Math.max(...totais);
+  const presentes = Object.keys(cores).filter((c) => chaves.some((k) => meses[k][c]));
+
+  presentes.forEach((c) => {
+    const s = chaves.reduce((t, k) => t + (meses[k][c] || 0), 0);
+    const item = document.createElement("span");
+    item.className = "leg";
+    item.innerHTML = `<i style="background:${cores[c]}"></i><span></span>`;
+    item.lastChild.textContent = `${c} ${moeda(s)}`;
+    leg.appendChild(item);
+  });
+  const geral = document.createElement("span");
+  geral.className = "leg total";
+  geral.textContent = `Total ${moeda(totais.reduce((s, v) => s + v, 0))}`;
+  leg.appendChild(geral);
+
+  chaves.forEach((k, i) => {
+    const linha = document.createElement("button");
+    linha.type = "button";
+    linha.className = "fluxo-mes" + (k === mesSelecionado ? " atual" : "");
+    linha.title = "Ver lançamentos deste mês";
+    linha.innerHTML = `<span class="m"></span><strong class="t"></strong>
+      <span class="barra-fluxo" style="width:${((totais[i] / maior) * 100).toFixed(2)}%"></span>
+      <small class="det"></small>`;
+    linha.querySelector(".m").textContent = nomeMes(k);
+    linha.querySelector(".t").textContent = moeda(totais[i]);
+    const barra = linha.querySelector(".barra-fluxo");
+    const partes = [];
+    presentes.forEach((c) => {
+      const v = meses[k][c];
+      if (!v) return;
+      const seg = document.createElement("span");
+      seg.style.flexGrow = v;
+      seg.style.background = cores[c];
+      seg.title = `${c}: ${moeda(v)}`;
+      barra.appendChild(seg);
+      partes.push(`${c} ${moeda(v)}`);
+    });
+    linha.querySelector(".det").textContent = partes.join(" · ");
+    linha.addEventListener("click", () => {
+      mesSelecionado = k;
+      render();
+      $("lista").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    el.appendChild(linha);
+  });
+}
+
+function renderLista(lista) {
+  const busca = $("busca").value.trim().toLowerCase();
+  const cat = $("filtroCategoria").value;
+  const pessoa = $("filtroPessoa").value;
+  const status = $("filtroStatus").value;
+
+  const itens = lista
+    .filter((d) => !busca || `${d.local} ${d.descricao} ${d.cartao} ${d.observacoes}`.toLowerCase().includes(busca))
+    .filter((d) => !cat || d.categoria === cat)
+    .filter((d) => !pessoa || d.pessoa === pessoa)
+    .filter((d) => !status || (status === "lancado" ? d.lancado : !d.lancado))
+    .sort((a, b) => b.data.localeCompare(a.data) || b.dataMensagem.localeCompare(a.dataMensagem));
+
+  const ul = $("lista");
+  ul.innerHTML = "";
+  itens.forEach((d) => {
+    const li = document.createElement("li");
+    li.className = "item" + (d.lancado ? " lancado" : "");
+    li.innerHTML = `
+      <details>
+        <summary>
+          <span class="status" aria-hidden="true"></span>
+          <span class="desc"><span class="t"></span><small></small></span>
+          <span class="valor"></span>
+        </summary>
+        <dl class="detalhes"></dl>
+      </details>`;
+    li.querySelector(".status").textContent = d.lancado ? "✓" : "•";
+    li.querySelector(".status").title = d.lancado ? "Já lançado" : "Falta lançar";
+    li.querySelector(".t").textContent = d.descricao && d.descricao !== d.local ? `${d.local} — ${d.descricao}` : d.local;
+
+    const small = li.querySelector("small");
+    small.textContent = `${formatarData(d.data)} · ${d.categoria} · ${d.cartao} · ${d.pessoa}`;
+    const tag = (texto, extra = "") => small.insertAdjacentHTML("beforeend", `<span class="tag ${extra}">${texto}</span>`);
+    if (d.parcelas > 1) tag(`${d.parcelas}x`);
+    if (d.texto) tag("por mensagem");
+    if (d.dataEstimada) tag("data da mensagem", "aviso-tag");
+    if (!d.lancado) tag("falta lançar", "pendente");
+
+    li.querySelector(".valor").textContent = d.valor === null ? "—" : moeda(d.valor, d.moeda);
+
+    const dl = li.querySelector(".detalhes");
+    const linha = (rotulo, valor) => {
+      if (!valor) return;
+      const dt = document.createElement("dt");
+      const dd = document.createElement("dd");
+      dt.textContent = rotulo;
+      dd.textContent = valor;
+      dl.append(dt, dd);
+    };
+    if (d.parcelas > 1 && d.valor !== null) linha("Parcelas", `${d.parcelas} × ${moeda(d.valor / d.parcelas, d.moeda)}`);
+    linha("Pagamento", [d.cartao, d.cartaoDetalhe, d.forma && `(${d.forma})`].filter(Boolean).join(" "));
+    linha("Enviado em", d.dataMensagem);
+    linha("Comprovante", d.arquivo || (d.texto ? "informado por mensagem de texto" : ""));
+    linha("Observações", d.observacoes);
+    ul.appendChild(li);
+  });
+  $("vazio").hidden = itens.length > 0;
+  $("vazio").textContent = lista.length ? "Nenhuma despesa encontrada com esses filtros." : "Nenhuma despesa neste mês.";
+}
+
+function preencherFiltros() {
+  const cat = $("filtroCategoria");
+  const pes = $("filtroPessoa");
+  cat.length = 1;
+  pes.length = 1;
+  CATEGORIAS.forEach((c) => cat.add(new Option(c, c)));
+  [...new Set(despesas.map((d) => d.pessoa))].sort().forEach((p) => pes.add(new Option(p, p)));
+}
+
+// ---------- Telas ----------
+function mostrarPainel() {
+  $("telaSenha").hidden = true;
+  $("painel").hidden = false;
+  $("navMes").hidden = false;
+  $("conta").hidden = false;
+  $("btnAtualizar").hidden = origem === "arquivo";
+}
+
+function mostrarSenha(erro) {
+  $("telaSenha").hidden = false;
+  $("painel").hidden = true;
+  $("navMes").hidden = true;
+  $("conta").hidden = true;
+  $("erroSenha").hidden = !erro;
+  $("erroSenha").textContent = erro || "";
+  if (!erro) $("senha").value = "";
+}
+
+// ---------- Carregar os dados ----------
+async function abrirDaNuvem(senha) {
+  const resp = await fetch(`${ARQUIVO_DADOS}?t=${Date.now()}`, { cache: "no-store" });
+  if (resp.status === 404) throw new Error("ainda não há dados publicados pelo Mac. Use \"Abrir arquivo do iCloud\".");
+  if (!resp.ok) throw new Error(`não foi possível baixar os dados (${resp.status})`);
+  const json = await descriptografar(new Uint8Array(await resp.arrayBuffer()), senha);
+  senhaAtual = senha;
+  origem = "nuvem";
+  ultimaCarga = Date.now();
+  carregarDados(json);
+
+  let quando = "";
+  try {
+    const r = await fetch(`${ARQUIVO_DATA}?t=${Date.now()}`, { cache: "no-store" });
+    if (r.ok) quando = (await r.text()).trim();
+  } catch (_) { /* sem data: tudo bem */ }
+  $("origem").textContent = quando ? `Atualizado pelo Mac em ${quando}` : "Dados publicados pelo Mac";
+}
+
+async function abrirArquivo(e) {
+  const arquivo = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!arquivo) return;
+  try {
+    const json = JSON.parse((await arquivo.text()).replace(/^﻿/, ""));
+    origem = "arquivo";
+    carregarDados(json);
+    const quando = new Date(arquivo.lastModified).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+    $("origem").textContent = `Arquivo aberto do aparelho (${arquivo.name}, ${quando})`;
+  } catch (err) {
+    alert("Não foi possível abrir o arquivo: " + err.message);
+  }
+}
+
+$("formSenha").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const senha = $("senha").value;
+  const botao = e.submitter || $("formSenha").querySelector("button[type=submit]");
+  botao.disabled = true;
+  botao.textContent = "Abrindo...";
+  try {
+    await abrirDaNuvem(senha);
+    if ($("lembrar").checked) localStorage.setItem(CHAVE_SENHA, senha);
+  } catch (err) {
+    mostrarSenha("Não foi possível abrir: " + err.message);
+  } finally {
+    botao.disabled = false;
+    botao.textContent = "Abrir";
+  }
+});
+
+$("arquivoLocal").addEventListener("change", abrirArquivo);
+$("arquivoLocal2").addEventListener("change", abrirArquivo);
+
+$("btnSair").addEventListener("click", () => {
+  localStorage.removeItem(CHAVE_SENHA);
+  senhaAtual = null;
+  despesas = [];
+  origem = null;
+  mostrarSenha();
+});
+
+async function atualizar() {
+  if (origem !== "nuvem" || !senhaAtual) return;
+  const mes = mesSelecionado;
+  try {
+    await abrirDaNuvem(senhaAtual);
+    mesSelecionado = mes;
+    render();
+  } catch (err) {
+    $("origem").textContent = "Não foi possível atualizar: " + err.message;
+  }
+}
+$("btnAtualizar").addEventListener("click", atualizar);
+// Ao voltar para o app (iPhone/iPad), busca a versão mais nova se passou 5 min
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && Date.now() - ultimaCarga > 5 * 60 * 1000) atualizar();
+});
+
+// ---------- Navegação e filtros ----------
+$("mesAnterior").addEventListener("click", () => { mesSelecionado = deslocarMes(mesSelecionado, -1); render(); });
+$("mesProximo").addEventListener("click", () => { mesSelecionado = deslocarMes(mesSelecionado, 1); render(); });
+["busca", "filtroCategoria", "filtroPessoa", "filtroStatus"].forEach((id) => $(id).addEventListener("input", render));
+
+// ---------- Exportar ----------
+$("btnExportar").addEventListener("click", () => {
+  const esc = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
+  const linhas = [["Data", "Local", "Descrição", "Categoria", "Valor", "Moeda", "Parcelas", "Cartão", "Pessoa", "Lançado"].join(";")];
+  doMes(mesSelecionado)
+    .sort((a, b) => a.data.localeCompare(b.data))
+    .forEach((d) => linhas.push([
+      formatarData(d.data), esc(d.local), esc(d.descricao), esc(d.categoria),
+      d.valor === null ? "" : d.valor.toFixed(2).replace(".", ","), d.moeda, d.parcelas,
+      esc(d.cartao), esc(d.pessoa), d.lancado ? "Sim" : "Não",
+    ].join(";")));
+  const url = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  Object.assign(document.createElement("a"), { href: url, download: `despesas-${mesSelecionado}.csv` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+// ---------- Inicialização ----------
+(async function iniciar() {
+  if (new URLSearchParams(location.search).has("exemplo")) {
+    const json = await (await fetch(ARQUIVO_EXEMPLO)).json();
+    origem = "exemplo";
+    carregarDados(json);
+    $("origem").textContent = "Dados de exemplo (fictícios)";
+    $("btnAtualizar").hidden = true;
+    return;
+  }
+  const salva = localStorage.getItem(CHAVE_SENHA);
+  if (!salva) return mostrarSenha();
+  try {
+    await abrirDaNuvem(salva);
+  } catch (err) {
+    if (err.message === "senha incorreta") localStorage.removeItem(CHAVE_SENHA);
+    mostrarSenha("Não foi possível abrir: " + err.message);
+  }
+})();

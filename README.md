@@ -1,0 +1,90 @@
+# Despesas de Casa — dashboard
+
+Dashboard para acompanhar as despesas da casa no iPhone, iPad e Mac. Ele é só de leitura e
+segue o mesmo conceito do app `despesas-casa` do repositório HelloWorld: navegação por mês,
+cards de resumo, fluxo de pagamento por cartão, gastos por categoria e lista com filtros.
+
+## De onde vêm os dados
+
+```
+iMessage "Despesas Casa"
+      │  tarefa agendada "Comprovantes Despesas Casa" (de hora em hora)
+      ▼
+iCloud Drive/Gestão de Despesas/Comprovantes/_controle_comprovantes.json
+      │  Mac: launchd percebe a mudança → sync/sincronizar.sh
+      │       criptografa (AES-256 + senha) → git push
+      ▼
+GitHub Pages: data/despesas.enc  →  iPhone / iPad / Mac abrem o link e digitam a senha
+```
+
+- O JSON **nunca é publicado aberto**: só a cópia criptografada (`data/despesas.enc`). A senha
+  fica nas Chaves do Mac e nos aparelhos de vocês (opção "Lembrar neste aparelho").
+- **Plano B:** o botão **Abrir arquivo do iCloud** lê o `_controle_comprovantes.json` direto do
+  app Arquivos. Funciona mesmo com o Mac desligado, e nada sai do aparelho.
+- Para ver o dashboard com dados fictícios, abra o link com `?exemplo` no final.
+
+## O que o dashboard mostra
+
+| Seção | Conteúdo |
+|---|---|
+| Total do mês | Soma das compras do mês, em MXN (pela `data_compra`) |
+| Cai neste mês | Soma do mês contando as parcelas (compras parceladas divididas igualmente a partir do mês da compra) |
+| Falta lançar | Compras com `"lancado": false` |
+| Mês anterior | Variação em relação ao mês anterior |
+| Fluxo de pagamento | Quanto cai em cada mês daqui para frente, por cartão (`banco_emissor`) ou forma de pagamento |
+| Por categoria / Por pessoa | Distribuição do mês (`categoria`, `enviado_por`) |
+| Lançamentos | Lista com busca e filtros. Toque num item para ver as parcelas, o cartão, o comprovante e as observações |
+
+Valores em outras moedas e compras sem valor aparecem na lista, mas ficam fora dos totais (há um
+aviso). Quando falta a `data_compra`, usa-se a data da mensagem, com a etiqueta "data da mensagem".
+
+## Instalação
+
+### 1. GitHub Pages
+No plano gratuito, o GitHub Pages só publica a partir de repositório **público**. Como os dados vão
+criptografados, dá para deixar este repositório público (Settings → General → Change visibility).
+Outra opção é o plano GitHub Pro, que permite Pages com repositório privado. Mesmo assim o site
+fica aberto para quem tiver o link, então a criptografia continua necessária.
+
+Depois: Settings → Pages → Source: *Deploy from a branch* → `main` / `/ (root)`.
+
+### 2. No Mac (uma vez)
+```bash
+git clone https://github.com/gubernard/Despesas.git ~/Despesas
+cd ~/Despesas
+bash sync/instalar.sh
+```
+O instalador pede a senha (mínimo de 10 caracteres), guarda nas Chaves, cria o agente do
+launchd e já faz a primeira publicação. O `git push` usa a credencial do GitHub que o Mac já tiver
+(`gh auth login` ou chave SSH).
+
+- Log: `~/Library/Logs/despesas-sync.log`
+- Forçar uma publicação: `bash sync/sincronizar.sh --forcar`
+- Trocar a senha: rode `bash sync/instalar.sh` de novo
+- Remover: `bash sync/instalar.sh --remover`
+
+#### Permissões
+Se o log mostrar `Operation not permitted` ao ler a pasta do iCloud: Ajustes do Sistema →
+Privacidade e Segurança → Acesso Total ao Disco → **+** → adicione `/bin/bash`
+(Cmd+Shift+G para digitar o caminho).
+
+### 3. No iPhone / iPad
+Abra o link do GitHub Pages no Safari → Compartilhar → **Adicionar à Tela de Início**. O
+dashboard abre como um app. Ele busca os dados novos ao ser aberto e quando você volta a ele
+(depois de 5 minutos).
+
+## Arquivos
+
+```
+index.html, app.js, style.css   dashboard (HTML/JS puro, sem build)
+cripto.js                       abre o data/despesas.enc com a senha (WebCrypto)
+manifest.webmanifest, icone.png "Adicionar à Tela de Início"
+data/despesas.enc               dados criptografados (gerado pelo Mac, não editar)
+data/atualizado.txt             hora da última publicação
+exemplo/controle_exemplo.json   dados fictícios (?exemplo)
+sync/sincronizar.sh             valida → criptografa → confere → commit/push
+sync/instalar.sh                senha nas Chaves + agente do launchd
+```
+
+A criptografia é `openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256`. Se mudar as
+iterações, mude também em `cripto.js`.
