@@ -63,11 +63,21 @@ function formatarData(iso) {
 // ---------- Normalização do arquivo de controle ----------
 function normalizar(c, i) {
   const dataMsg = String(c.data_mensagem || "").slice(0, 10);
-  const data = /^\d{4}-\d{2}-\d{2}$/.test(c.data_compra || "") ? c.data_compra : dataMsg;
+  // Compra parcelada vista só na fatura (data da compra desconhecida): a parcela N está
+  // na fatura com corte "fatura_corte"; a 1ª parcela ficou N-1 faturas antes.
+  const pa = c.parcela_atual;
+  const ancora = pa && /^\d{4}-\d{2}-\d{2}$/.test(pa.fatura_corte || "") && Number(pa.numero) >= 1
+    ? { numero: Math.round(Number(pa.numero)), corte: pa.fatura_corte } : null;
+  let data = /^\d{4}-\d{2}-\d{2}$/.test(c.data_compra || "") ? c.data_compra : dataMsg;
+  if (!data && ancora) {
+    const [a, m, dia] = ancora.corte.split("-").map(Number);
+    const primeira = new Date(a, m - 1 - (ancora.numero - 1), dia);
+    data = `${chaveMes(primeira)}-${String(dia).padStart(2, "0")}`;
+  }
   const valor = typeof c.valor_total === "number" ? c.valor_total : parseFloat(c.valor_total);
   const banco = c.cartao && c.cartao.banco_emissor;
   return {
-    id: c.guid_anexo || c.guid_mensagem || `item-${i}`,
+    id: c.guid_anexo || c.guid_mensagem || c.id_fatura || `item-${i}`,
     data,
     dataEstimada: data !== c.data_compra,
     dataMensagem: c.data_mensagem || "",
@@ -83,6 +93,8 @@ function normalizar(c, i) {
     pessoa: c.enviado_por || "—",
     lancado: Boolean(c.lancado),
     texto: c.origem === "mensagem_texto",
+    fatura: c.origem === "fatura_cartao",
+    ancora,
     arquivo: c.arquivo || "",
     observacoes: c.observacoes || "",
   };
@@ -96,10 +108,20 @@ function nomeBanco(banco) {
   return achado ? achado[0] : String(banco);
 }
 
+// Um gasto lançado a partir da fatura do cartão e também enviado como comprovante no grupo
+// aparece duas vezes: fica o comprovante (mesmo cartão, valor até $1 e data até 5 dias).
+function semRepetidos(lista) {
+  const dias = (a, b) => Math.abs(new Date(a) - new Date(b)) / 864e5;
+  const outros = lista.filter((d) => !d.fatura);
+  return lista.filter((f) => !f.fatura || f.ancora || !outros.some((d) =>
+    d.cartao === f.cartao && d.valor !== null && f.valor !== null &&
+    Math.abs(d.valor - f.valor) <= 1 && dias(d.data, f.data) <= 5));
+}
+
 function carregarDados(json) {
   const lista = Array.isArray(json) ? json : json && json.comprovantes;
   if (!Array.isArray(lista)) throw new Error("o arquivo não tem a lista \"comprovantes\"");
-  despesas = lista.map(normalizar).filter((d) => d.data);
+  despesas = semRepetidos(lista.map(normalizar).filter((d) => d.data));
   // Abre no mês atual; se ele estiver vazio, no mês mais recente com dados
   const atual = chaveMes(new Date());
   if (!despesas.some((d) => d.data.startsWith(atual)) && despesas.length) {
@@ -124,6 +146,12 @@ const soma = (lista) => lista.reduce((s, d) => s + d.valor, 0);
 // Débito, dinheiro, transferência e cartões sem corte cadastrado: mês da compra.
 function datasDaParcela(d, p) {
   const credito = d.forma !== "debito" && CARTOES_CREDITO[d.cartao];
+  if (credito && d.ancora) {
+    const [a, m, dia] = d.ancora.corte.split("-").map(Number);
+    const corte = new Date(a, m - 1 + p - (d.ancora.numero - 1), dia);
+    const vence = new Date(corte.getFullYear(), corte.getMonth(), corte.getDate() + DIAS_PARA_PAGAR);
+    return { chave: d.cartao, mes: chaveMes(vence), corte, vence };
+  }
   const [a, m, dia] = d.data.split("-").map(Number);
   if (!credito) {
     const quando = new Date(a, m - 1 + p, Math.min(dia, 28));
@@ -299,8 +327,10 @@ function renderFluxo(meses) {
       f.itens.sort((a, b) => a.d.data.localeCompare(b.d.data)).forEach(({ d, n, valor }) => {
         const li = document.createElement("li");
         li.innerHTML = "<span></span><span></span><span></span>";
-        li.children[0].textContent = formatarData(d.data).slice(0, 5);
-        li.children[1].textContent = `${d.local}${d.parcelas > 1 ? ` · parcela ${n}/${d.parcelas}` : ""}`;
+        li.children[0].textContent = d.ancora ? "MSI" : formatarData(d.data).slice(0, 5);
+        li.children[0].title = d.ancora ? "Meses sem juros (data da compra não informada)" : "";
+        const nome = d.fatura && d.descricao && d.descricao !== d.local ? `${d.local} — ${d.descricao}` : d.local;
+        li.children[1].textContent = `${nome}${d.parcelas > 1 ? ` · parcela ${n}/${d.parcelas}` : ""}`;
         li.children[2].textContent = moeda(valor);
         ul.appendChild(li);
       });
@@ -347,7 +377,9 @@ function renderLista(lista) {
     const tag = (texto, extra = "") => small.insertAdjacentHTML("beforeend", `<span class="tag ${extra}">${texto}</span>`);
     if (d.parcelas > 1) tag(`${d.parcelas}x`);
     if (d.texto) tag("por mensagem");
-    if (d.dataEstimada) tag("data da mensagem", "aviso-tag");
+    if (d.fatura) tag("da fatura");
+    if (d.ancora) tag("data estimada", "aviso-tag");
+    else if (d.dataEstimada) tag("data da mensagem", "aviso-tag");
     if (!d.lancado) tag("falta lançar", "pendente");
 
     li.querySelector(".valor").textContent = d.valor === null ? "—" : moeda(d.valor, d.moeda);
@@ -364,7 +396,8 @@ function renderLista(lista) {
     if (d.parcelas > 1 && d.valor !== null) linha("Parcelas", `${d.parcelas} × ${moeda(d.valor / d.parcelas, d.moeda)}`);
     linha("Pagamento", [d.cartao, d.cartaoDetalhe, d.forma && `(${d.forma})`].filter(Boolean).join(" "));
     linha("Enviado em", d.dataMensagem);
-    linha("Comprovante", d.arquivo || (d.texto ? "informado por mensagem de texto" : ""));
+    if (d.ancora) linha("Na fatura", `parcela ${d.ancora.numero}/${d.parcelas} no corte de ${formatarData(d.ancora.corte)} (data da compra não informada; mês estimado pela 1ª parcela)`);
+    linha("Comprovante", d.arquivo || (d.texto ? "informado por mensagem de texto" : d.fatura ? "lançado a partir da fatura do cartão" : ""));
     linha("Observações", d.observacoes);
     ul.appendChild(li);
   });
@@ -420,15 +453,20 @@ async function abrirDaNuvem(senha) {
 }
 
 async function abrirArquivo(e) {
-  const arquivo = e.target.files && e.target.files[0];
+  const arquivos = [...(e.target.files || [])];
   e.target.value = "";
-  if (!arquivo) return;
+  if (!arquivos.length) return;
   try {
-    const json = JSON.parse((await arquivo.text()).replace(/^﻿/, ""));
+    const comprovantes = [];
+    for (const arquivo of arquivos) {
+      const json = JSON.parse((await arquivo.text()).replace(/^\uFEFF/, ""));
+      const lista = Array.isArray(json) ? json : json && json.comprovantes;
+      if (!Array.isArray(lista)) throw new Error(`${arquivo.name} não tem a lista "comprovantes"`);
+      comprovantes.push(...lista);
+    }
     origem = "arquivo";
-    carregarDados(json);
-    const quando = new Date(arquivo.lastModified).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-    $("origem").textContent = `Arquivo aberto do aparelho (${arquivo.name}, ${quando})`;
+    carregarDados({ comprovantes });
+    $("origem").textContent = `Arquivo(s) aberto(s) do aparelho: ${arquivos.map((a) => a.name).join(", ")}`;
   } catch (err) {
     alert("Não foi possível abrir o arquivo: " + err.message);
   }

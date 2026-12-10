@@ -34,9 +34,9 @@
       <p id="erroSenha" class="erro" role="alert" hidden></p>
       <hr />
       <p class="sub">Sem internet ou sem o Mac? Abra o arquivo direto do iCloud Drive
-        (Gestão de Despesas › Comprovantes › _controle_comprovantes.json).</p>
+        (Gestão de Despesas › Comprovantes): escolha o _controle_comprovantes.json e, se quiser, também o _faturas_cartoes.json.</p>
       <label class="secundario botao-arquivo">Abrir arquivo do iCloud
-        <input type="file" id="arquivoLocal" accept=".json,application/json,text/plain" hidden />
+        <input type="file" id="arquivoLocal" accept=".json,application/json,text/plain" multiple hidden />
       </label>
     </form>
   </section>
@@ -117,11 +117,11 @@
     <section class="painel rodape">
       <button id="btnExportar" class="secundario">Exportar mês (CSV)</button>
       <label class="secundario botao-arquivo">Abrir arquivo do iCloud
-        <input type="file" id="arquivoLocal2" accept=".json,application/json,text/plain" hidden />
+        <input type="file" id="arquivoLocal2" accept=".json,application/json,text/plain" multiple hidden />
       </label>
     </section>
   </main>
 
-  <script type="module" src="app.js?v=2"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

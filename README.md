@@ -35,6 +35,19 @@ GitHub Pages: data/despesas.enc  →  iPhone / iPad / Mac abrem o link e digitam
 | Por categoria / Por pessoa | Distribuição do mês (`categoria`, `enviado_por`) |
 | Lançamentos | Lista com busca e filtros. Toque num item para ver as parcelas, o cartão, o comprovante e as observações |
 
+### Lançamentos a partir das faturas dos cartões
+Gastos que aparecem na fatura do cartão (e não chegaram como comprovante no grupo) ficam em
+`iCloud Drive/Gestão de Despesas/Comprovantes/_faturas_cartoes.json`, no mesmo formato do arquivo
+de controle, com `"origem": "fatura_cartao"`. O Mac junta os dois arquivos antes de criptografar.
+O arquivo da tarefa agendada não é alterado.
+
+- **Compras parceladas sem juros (MSI)** cuja data não aparece na fatura levam
+  `"parcela_atual": {"numero": 11, "fatura_corte": "2026-12-03"}`. A partir disso o dashboard
+  calcula as parcelas seguintes; a lista mostra a compra no mês estimado da 1ª parcela.
+- **Sem repetição:** se o mesmo gasto também foi enviado como comprovante (mesmo cartão, valor até
+  $1 e data até 5 dias de diferença), fica só o comprovante.
+- **Plano B:** no botão "Abrir arquivo do iCloud", dá para escolher os dois arquivos juntos.
+
 ### Cortes dos cartões
 Ficam em `CARTOES_CREDITO`, no começo do `app.js`: BBVA dia 20, Banamex dia 3, Mercado Pago dia 27.
 - Uma compra feita **até o dia do corte** entra na fatura daquele mês; depois do corte, na fatura do mês seguinte.

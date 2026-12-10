@@ -1,5 +1,7 @@
 #!/bin/bash
-# Publica no GitHub uma cópia CRIPTOGRAFADA do arquivo de controle das despesas.
+# Publica no GitHub uma cópia CRIPTOGRAFADA do arquivo de controle das despesas
+# (junto com o _faturas_cartoes.json da mesma pasta, se existir: gastos lançados
+# a partir das faturas dos cartões).
 # Roda no Mac (o instalar.sh o agenda no launchd). Só faz commit quando o
 # arquivo do iCloud mudou. A senha fica nas Chaves do macOS (Keychain).
 set -euo pipefail
@@ -12,6 +14,9 @@ HASH_ANTERIOR="$HOME/Library/Caches/despesas-dashboard.sha256"
 SERVICO_CHAVE="despesas-dashboard"
 ITERACOES=200000   # igual a ITERACOES em cripto.js
 TRAVA="${TMPDIR:-/tmp}/despesas-sync.lock"
+FATURAS="$(dirname "$ORIGEM")/_faturas_cartoes.json"
+JUNTO=""
+JXA_ARQ=""
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Em segundo plano (launchd) não há quem digite: falha em vez de esperar uma senha.
@@ -23,13 +28,14 @@ log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 if ! mkdir "$TRAVA" 2>/dev/null; then
   if [ -n "$(find "$TRAVA" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then rmdir "$TRAVA"; mkdir "$TRAVA"; else exit 0; fi
 fi
-trap 'rmdir "$TRAVA" 2>/dev/null || true' EXIT
+trap 'rmdir "$TRAVA" 2>/dev/null || true; rm -f ${JUNTO:+"$JUNTO"} ${JXA_ARQ:+"$JXA_ARQ"}' EXIT
 
 # Espera a tarefa terminar de gravar (ela grava .tmp e renomeia)
 sleep "${DESPESAS_ESPERA:-5}"
 
 # Se o iCloud tiver tirado o arquivo do disco ("Otimizar armazenamento"), baixa de novo
 brctl download "$ORIGEM" >/dev/null 2>&1 || true
+brctl download "$FATURAS" >/dev/null 2>&1 || true
 for _ in 1 2 3 4 5 6; do [ -s "$ORIGEM" ] && break; sleep 5; done
 if [ ! -s "$ORIGEM" ]; then
   log "ERRO: arquivo não encontrado ou sem permissão: $ORIGEM"
@@ -37,21 +43,42 @@ if [ ! -s "$ORIGEM" ]; then
   exit 1
 fi
 
-# Valida o JSON antes de publicar (JavaScript do próprio macOS, sem instalar nada)
-if ! osascript -l JavaScript - "$ORIGEM" >/dev/null 2>&1 <<'JXA'
+# Valida e junta os dois arquivos num temporário (JavaScript do próprio macOS, sem instalar nada).
+# Se o _faturas_cartoes.json estiver inválido, publica só o controle e avisa no log.
+JUNTO=$(mktemp "${TMPDIR:-/tmp}/despesas-junto.XXXXXX")
+JXA_ARQ=$(mktemp "${TMPDIR:-/tmp}/despesas-juntar.XXXXXX")
+cat > "$JXA_ARQ" <<'JXA'
+function ler(caminho) {
+  const s = $.NSString.stringWithContentsOfFileEncodingError(caminho, $.NSUTF8StringEncoding, null);
+  return s.isNil() ? null : s.js;
+}
 function run(argv) {
-  const txt = $.NSString.stringWithContentsOfFileEncodingError(argv[0], $.NSUTF8StringEncoding, null).js;
-  const d = JSON.parse(txt);
+  const d = JSON.parse(ler(argv[0]));
   if (!Array.isArray(d.comprovantes)) throw new Error("sem comprovantes");
-  return d.comprovantes.length;
+  let aviso = "";
+  const txtF = ler(argv[1]);
+  if (txtF !== null) {
+    try {
+      const f = JSON.parse(txtF);
+      if (!Array.isArray(f.comprovantes)) throw new Error("sem comprovantes");
+      d.comprovantes = d.comprovantes.concat(f.comprovantes);
+    } catch (e) {
+      aviso = "AVISO: _faturas_cartoes.json inválido (" + e.message + "); publicado só o controle.";
+    }
+  }
+  $.NSString.alloc.initWithUTF8String(JSON.stringify(d, null, 2))
+    .writeToFileAtomicallyEncodingError(argv[2], true, $.NSUTF8StringEncoding, null);
+  return aviso;
 }
 JXA
-then
+if ! RESULTADO=$(osascript -l JavaScript "$JXA_ARQ" "$ORIGEM" "$FATURAS" "$JUNTO" 2>&1); then
   log "AVISO: o JSON está inválido ou incompleto agora; tento de novo na próxima vez."
   exit 0
 fi
+[ -n "$RESULTADO" ] && log "$RESULTADO"
+[ -s "$JUNTO" ] || { log "ERRO: não foi possível juntar os arquivos."; exit 1; }
 
-HASH=$(shasum -a 256 "$ORIGEM" | cut -d' ' -f1)
+HASH=$({ cat "$ORIGEM"; cat "$FATURAS" 2>/dev/null || true; } | shasum -a 256 | cut -d' ' -f1)
 if [ -f "$HASH_ANTERIOR" ] && [ "$HASH" = "$(cat "$HASH_ANTERIOR")" ] && [ -f "$DESTINO" ] && [ "${1:-}" != "--forcar" ]; then
   exit 0   # nada mudou
 fi
@@ -77,11 +104,11 @@ export DESPESAS_SENHA="$SENHA"
 mkdir -p "$REPO/data"
 TMP="$DESTINO.tmp"
 "$OPENSSL" enc -aes-256-cbc -pbkdf2 -iter "$ITERACOES" -md sha256 -salt \
-  -in "$ORIGEM" -out "$TMP" -pass env:DESPESAS_SENHA
+  -in "$JUNTO" -out "$TMP" -pass env:DESPESAS_SENHA
 
 # Confere que a cópia criptografada abre de novo igual ao original
 if ! "$OPENSSL" enc -d -aes-256-cbc -pbkdf2 -iter "$ITERACOES" -md sha256 \
-     -in "$TMP" -pass env:DESPESAS_SENHA | cmp -s - "$ORIGEM"; then
+     -in "$TMP" -pass env:DESPESAS_SENHA | cmp -s - "$JUNTO"; then
   rm -f "$TMP"
   log "ERRO: a verificação da criptografia falhou; nada foi publicado."
   exit 1
