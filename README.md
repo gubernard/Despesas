@@ -28,12 +28,19 @@ GitHub Pages: data/despesas.enc  →  iPhone / iPad / Mac abrem o link e digitam
 | Seção | Conteúdo |
 |---|---|
 | Total do mês | Soma das compras do mês, em MXN (pela `data_compra`) |
-| Cai neste mês | Soma do mês contando as parcelas (compras parceladas divididas igualmente a partir do mês da compra) |
+| A pagar neste mês | Faturas dos cartões que vencem no mês (com as parcelas) + compras à vista em dinheiro, débito ou transferência |
 | Falta lançar | Compras com `"lancado": false` |
 | Mês anterior | Variação em relação ao mês anterior |
-| Fluxo de pagamento | Quanto cai em cada mês daqui para frente, por cartão (`banco_emissor`) ou forma de pagamento |
+| Fluxo de pagamento | Quanto vocês pagam em cada mês, por cartão. Tocando no mês aparece cada fatura, com o corte, a data limite e as compras e parcelas que a compõem |
 | Por categoria / Por pessoa | Distribuição do mês (`categoria`, `enviado_por`) |
 | Lançamentos | Lista com busca e filtros. Toque num item para ver as parcelas, o cartão, o comprovante e as observações |
+
+### Cortes dos cartões
+Ficam em `CARTOES_CREDITO`, no começo do `app.js`: BBVA dia 20, Banamex dia 3, Mercado Pago dia 27.
+- Uma compra feita **até o dia do corte** entra na fatura daquele mês; depois do corte, na fatura do mês seguinte.
+- Numa compra parcelada, a 1ª parcela entra nessa fatura e cada parcela seguinte na fatura do mês seguinte.
+- O mês de pagamento é o da data limite, estimada em `DIAS_PARA_PAGAR` (20) dias depois do corte. Exemplo: BBVA com corte em 20/12 vence por volta de 09/01, então conta em janeiro.
+- Compras no débito, em dinheiro ou por transferência contam no mês da compra.
 
 Valores em outras moedas e compras sem valor aparecem na lista, mas ficam fora dos totais (há um
 aviso). Quando falta a `data_compra`, usa-se a data da mensagem, com a etiqueta "data da mensagem".
@@ -55,8 +62,22 @@ cd ~/Despesas
 bash sync/instalar.sh
 ```
 O instalador pede a senha (mínimo de 10 caracteres), guarda nas Chaves, cria o agente do
-launchd e já faz a primeira publicação. O `git push` usa a credencial do GitHub que o Mac já tiver
-(`gh auth login` ou chave SSH).
+launchd e já faz a primeira publicação.
+
+O `git push` precisa de uma credencial do GitHub no Mac (o GitHub não aceita a senha da conta).
+Faça uma vez, **antes** do instalador (funciona em Mac Intel, sem Homebrew):
+
+1. Crie um token em github.com/settings/personal-access-tokens/new: *Only select repositories*
+   › **Despesas**; *Repository permissions › Contents*: **Read and write**.
+2. No Terminal:
+   ```bash
+   git config --global credential.helper osxkeychain
+   cd ~/Despesas && bash sync/sincronizar.sh --forcar
+   ```
+   Em *Username* digite `gubernard` e em *Password* cole o token. O macOS guarda nas Chaves.
+
+Quando o token expirar, o log mostra "git push falhou": gere outro token, apague o antigo em
+Acesso às Chaves (busque "github.com") e repita o passo 2.
 
 - Log: `~/Library/Logs/despesas-sync.log`
 - Forçar uma publicação: `bash sync/sincronizar.sh --forcar`

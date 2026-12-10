@@ -19,6 +19,14 @@ const CATEGORIAS = [
 // Cores dos cartões / formas de pagamento no fluxo (os conhecidos primeiro)
 const CORES = ["var(--serie-1)", "var(--serie-2)", "var(--serie-3)", "var(--serie-4)", "var(--serie-5)", "var(--serie-6)"];
 const ORDEM_CARTOES = ["BBVA", "Banamex", "Mercado Pago"];
+// Cartões de crédito: dia do corte (fechamento da fatura). A data limite de pagamento
+// é estimada em DIAS_PARA_PAGAR dias depois do corte; ajuste se o extrato disser outra.
+const CARTOES_CREDITO = {
+  "BBVA": { corte: 20, nomes: ["bbva", "bancomer"] },
+  "Banamex": { corte: 3, nomes: ["banamex", "citibanamex"] },
+  "Mercado Pago": { corte: 27, nomes: ["mercado pago", "mercadopago"] },
+};
+const DIAS_PARA_PAGAR = 20;
 const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: "Débito", credito: "Crédito (sem banco)", outro: "Outras formas" };
 
 const $ = (id) => document.getElementById(id);
@@ -69,7 +77,7 @@ function normalizar(c, i) {
     valor: Number.isFinite(valor) ? valor : null,
     moeda: (c.moeda || MOEDA_PRINCIPAL).toUpperCase(),
     parcelas: Number(c.parcelas) > 1 ? Math.round(Number(c.parcelas)) : 1,
-    cartao: banco || FORMAS[c.forma_pagamento] || "Outras formas",
+    cartao: nomeBanco(banco) || FORMAS[c.forma_pagamento] || "Outras formas",
     cartaoDetalhe: c.cartao ? [c.cartao.bandeira, c.cartao.final && `final ${c.cartao.final}`].filter(Boolean).join(" ") : "",
     forma: c.forma_pagamento || "",
     pessoa: c.enviado_por || "—",
@@ -78,6 +86,14 @@ function normalizar(c, i) {
     arquivo: c.arquivo || "",
     observacoes: c.observacoes || "",
   };
+}
+
+// "BBVA BANCOMER" → "BBVA", "Citibanamex" → "Banamex"; outros nomes ficam como vieram
+function nomeBanco(banco) {
+  if (!banco) return "";
+  const b = String(banco).toLowerCase();
+  const achado = Object.entries(CARTOES_CREDITO).find(([, c]) => c.nomes.some((n) => b.includes(n)));
+  return achado ? achado[0] : String(banco);
 }
 
 function carregarDados(json) {
@@ -101,19 +117,40 @@ const principal = (d) => d.valor !== null && d.moeda === MOEDA_PRINCIPAL;
 const doMes = (mes) => despesas.filter((d) => d.data.startsWith(mes));
 const soma = (lista) => lista.reduce((s, d) => s + d.valor, 0);
 
-// Distribui cada compra (em MXN) pelos meses das parcelas
+// Em que mês cada compra (e cada parcela) é paga.
+// Cartão de crédito com corte conhecido: a compra até o dia do corte entra na fatura
+// daquele mês; depois do corte, na do mês seguinte. A parcela N entra N-1 faturas depois.
+// O mês de pagamento é o da data limite (corte + DIAS_PARA_PAGAR).
+// Débito, dinheiro, transferência e cartões sem corte cadastrado: mês da compra.
+function datasDaParcela(d, p) {
+  const credito = d.forma !== "debito" && CARTOES_CREDITO[d.cartao];
+  const [a, m, dia] = d.data.split("-").map(Number);
+  if (!credito) {
+    const quando = new Date(a, m - 1 + p, Math.min(dia, 28));
+    return { chave: d.forma === "debito" ? "Débito" : d.cartao, mes: chaveMes(quando), corte: null, vence: null };
+  }
+  const corte = new Date(a, m - 1 + (dia > credito.corte ? 1 : 0) + p, credito.corte);
+  const vence = new Date(corte.getFullYear(), corte.getMonth(), corte.getDate() + DIAS_PARA_PAGAR);
+  return { chave: d.cartao, mes: chaveMes(vence), corte, vence };
+}
+
+// { "2027-01": { "BBVA": { total, corte, vence, itens: [{ d, n, valor }] } } }
 function fluxoPorMes() {
   const meses = {};
   despesas.filter(principal).forEach((d) => {
     const parcela = d.valor / d.parcelas;
     for (let p = 0; p < d.parcelas; p++) {
-      const k = deslocarMes(d.data.slice(0, 7), p);
-      const m = (meses[k] ||= {});
-      m[d.cartao] = (m[d.cartao] || 0) + parcela;
+      const { chave, mes, corte, vence } = datasDaParcela(d, p);
+      const f = ((meses[mes] ||= {})[chave] ||= { total: 0, corte, vence, itens: [] });
+      f.total += parcela;
+      f.itens.push({ d, n: p + 1, valor: parcela });
     }
   });
   return meses;
 }
+
+const totalDoMes = (fluxoMes) => Object.values(fluxoMes || {}).reduce((s, f) => s + f.total, 0);
+const diaMes = (dt) => `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}`;
 
 function coresCartoes() {
   const nomes = [...new Set(despesas.map((d) => d.cartao))];
@@ -138,7 +175,7 @@ function render() {
   $("totalCompras").textContent = `${lista.length} compra(s)`;
 
   const fluxo = fluxoPorMes();
-  $("totalFluxoMes").textContent = moeda(Object.values(fluxo[mesSelecionado] || {}).reduce((s, v) => s + v, 0));
+  $("totalFluxoMes").textContent = moeda(totalDoMes(fluxo[mesSelecionado]));
 
   const pendentes = lista.filter((d) => !d.lancado);
   $("totalPendente").textContent = String(pendentes.length);
@@ -199,8 +236,8 @@ function renderBarras(el, ordem, total) {
 function renderFluxo(meses) {
   const el = $("fluxo");
   const leg = $("fluxoLegenda");
-  const hoje = chaveMes(new Date());
-  const chaves = Object.keys(meses).filter((k) => k >= hoje).sort();
+  const desde = $("fluxoAnteriores").checked ? "" : chaveMes(new Date());
+  const chaves = Object.keys(meses).filter((k) => k >= desde).sort();
   leg.innerHTML = "";
   el.innerHTML = "";
   if (!chaves.length) {
@@ -208,16 +245,18 @@ function renderFluxo(meses) {
     return;
   }
   const cores = coresCartoes();
-  const totais = chaves.map((k) => Object.values(meses[k]).reduce((s, v) => s + v, 0));
+  cores["Débito"] ||= "var(--serie-6)";
+  const totais = chaves.map((k) => totalDoMes(meses[k]));
   const maior = Math.max(...totais);
   const presentes = Object.keys(cores).filter((c) => chaves.some((k) => meses[k][c]));
 
   presentes.forEach((c) => {
-    const s = chaves.reduce((t, k) => t + (meses[k][c] || 0), 0);
+    const s = chaves.reduce((t, k) => t + (meses[k][c]?.total || 0), 0);
     const item = document.createElement("span");
     item.className = "leg";
     item.innerHTML = `<i style="background:${cores[c]}"></i><span></span>`;
-    item.lastChild.textContent = `${c} ${moeda(s)}`;
+    const corte = CARTOES_CREDITO[c] ? ` (corte dia ${CARTOES_CREDITO[c].corte})` : "";
+    item.lastChild.textContent = `${c}${corte} ${moeda(s)}`;
     leg.appendChild(item);
   });
   const geral = document.createElement("span");
@@ -226,34 +265,49 @@ function renderFluxo(meses) {
   leg.appendChild(geral);
 
   chaves.forEach((k, i) => {
-    const linha = document.createElement("button");
-    linha.type = "button";
-    linha.className = "fluxo-mes" + (k === mesSelecionado ? " atual" : "");
-    linha.title = "Ver lançamentos deste mês";
-    linha.innerHTML = `<span class="m"></span><strong class="t"></strong>
+    const bloco = document.createElement("details");
+    bloco.className = "fluxo-mes" + (k === mesSelecionado ? " atual" : "");
+    bloco.innerHTML = `<summary><span class="m"></span><strong class="t"></strong>
       <span class="barra-fluxo" style="width:${((totais[i] / maior) * 100).toFixed(2)}%"></span>
-      <small class="det"></small>`;
-    linha.querySelector(".m").textContent = nomeMes(k);
-    linha.querySelector(".t").textContent = moeda(totais[i]);
-    const barra = linha.querySelector(".barra-fluxo");
+      <small class="det"></small></summary><div class="faturas"></div>`;
+    bloco.querySelector(".m").textContent = nomeMes(k);
+    bloco.querySelector(".t").textContent = moeda(totais[i]);
+    const barra = bloco.querySelector(".barra-fluxo");
+    const faturas = bloco.querySelector(".faturas");
     const partes = [];
     presentes.forEach((c) => {
-      const v = meses[k][c];
-      if (!v) return;
+      const f = meses[k][c];
+      if (!f) return;
       const seg = document.createElement("span");
-      seg.style.flexGrow = v;
+      seg.style.flexGrow = f.total;
       seg.style.background = cores[c];
-      seg.title = `${c}: ${moeda(v)}`;
+      seg.title = `${c}: ${moeda(f.total)}`;
       barra.appendChild(seg);
-      partes.push(`${c} ${moeda(v)}`);
+      partes.push(`${c} ${moeda(f.total)}`);
+
+      // Detalhe: a fatura de cada cartão, com as compras e parcelas que a compõem
+      const fat = document.createElement("div");
+      fat.className = "fatura";
+      fat.innerHTML = `<div class="fatura-topo"><i></i><strong class="c"></strong><span class="quando"></span><strong class="v"></strong></div><ul></ul>`;
+      fat.querySelector("i").style.background = cores[c];
+      fat.querySelector(".c").textContent = c;
+      fat.querySelector(".quando").textContent = f.corte
+        ? `corte ${diaMes(f.corte)} · pagar até ~${diaMes(f.vence)}`
+        : "pago na data da compra";
+      fat.querySelector(".v").textContent = moeda(f.total);
+      const ul = fat.querySelector("ul");
+      f.itens.sort((a, b) => a.d.data.localeCompare(b.d.data)).forEach(({ d, n, valor }) => {
+        const li = document.createElement("li");
+        li.innerHTML = "<span></span><span></span><span></span>";
+        li.children[0].textContent = formatarData(d.data).slice(0, 5);
+        li.children[1].textContent = `${d.local}${d.parcelas > 1 ? ` · parcela ${n}/${d.parcelas}` : ""}`;
+        li.children[2].textContent = moeda(valor);
+        ul.appendChild(li);
+      });
+      faturas.appendChild(fat);
     });
-    linha.querySelector(".det").textContent = partes.join(" · ");
-    linha.addEventListener("click", () => {
-      mesSelecionado = k;
-      render();
-      $("lista").scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    el.appendChild(linha);
+    bloco.querySelector(".det").textContent = partes.join(" · ");
+    el.appendChild(bloco);
   });
 }
 
@@ -428,7 +482,7 @@ document.addEventListener("visibilitychange", () => {
 // ---------- Navegação e filtros ----------
 $("mesAnterior").addEventListener("click", () => { mesSelecionado = deslocarMes(mesSelecionado, -1); render(); });
 $("mesProximo").addEventListener("click", () => { mesSelecionado = deslocarMes(mesSelecionado, 1); render(); });
-["busca", "filtroCategoria", "filtroPessoa", "filtroStatus"].forEach((id) => $(id).addEventListener("input", render));
+["busca", "filtroCategoria", "filtroPessoa", "filtroStatus", "fluxoAnteriores"].forEach((id) => $(id).addEventListener("input", render));
 
 // ---------- Exportar ----------
 $("btnExportar").addEventListener("click", () => {
