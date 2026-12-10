@@ -44,6 +44,11 @@ O arquivo da tarefa agendada não é alterado.
 - **Compras parceladas sem juros (MSI)** cuja data não aparece na fatura levam
   `"parcela_atual": {"numero": 11, "fatura_corte": "2026-12-03"}`. A partir disso o dashboard
   calcula as parcelas seguintes; a lista mostra a compra no mês estimado da 1ª parcela.
+- **Valor exato da parcela:** o banco arredonda a parcela e ajusta a última. Com `"valor_parcela"`
+  o dashboard usa o valor cobrado e deixa a diferença para a última parcela.
+- **Última parcela de compra antiga** (ex.: "03 DE 03 PANDORA"), quando a fatura não mostra o valor
+  original: `"valor_total": null` com `"valor_parcela"`; o valor da compra aparece como estimado.
+- **Devoluções** entram com valor negativo.
 - **Sem repetição:** se o mesmo gasto também foi enviado como comprovante (mesmo cartão, valor até
   $1 e data até 5 dias de diferença), fica só o comprovante.
 - **Plano B:** no botão "Abrir arquivo do iCloud", dá para escolher os dois arquivos juntos.
