@@ -55,8 +55,15 @@ cd ~/Despesas
 bash sync/instalar.sh
 ```
 O instalador pede a senha (mínimo de 10 caracteres), guarda nas Chaves, cria o agente do
-launchd e já faz a primeira publicação. O `git push` usa a credencial do GitHub que o Mac já tiver
-(`gh auth login` ou chave SSH).
+launchd e já faz a primeira publicação.
+
+O `git push` precisa de uma credencial do GitHub no Mac (o GitHub não aceita a senha da conta).
+Faça uma vez, **antes** do instalador:
+```bash
+brew install gh
+gh auth login --hostname github.com --git-protocol https --web
+gh auth setup-git
+```
 
 - Log: `~/Library/Logs/despesas-sync.log`
 - Forçar uma publicação: `bash sync/sincronizar.sh --forcar`

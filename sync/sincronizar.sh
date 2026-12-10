@@ -14,6 +14,7 @@ ITERACOES=200000   # igual a ITERACOES em cripto.js
 TRAVA="${TMPDIR:-/tmp}/despesas-sync.lock"
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export GIT_TERMINAL_PROMPT=0   # sem credencial, falha em vez de esperar uma senha que ninguém vai digitar
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
 # Evita duas execuções ao mesmo tempo (o launchd pode disparar várias vezes seguidas)
@@ -105,5 +106,5 @@ for tentativa in 1 2 3 4; do
   sleep $((tentativa * 10))
   git pull --rebase --quiet origin "$RAMO" || true
 done
-log "ERRO: git push falhou; tento de novo na próxima vez."
+log "ERRO: git push falhou (credencial do GitHub? rode: gh auth login && gh auth setup-git). Tento de novo na próxima vez."
 exit 1
