@@ -74,19 +74,26 @@ function normalizar(c, i) {
     const primeira = new Date(a, m - 1 - (ancora.numero - 1), dia);
     data = `${chaveMes(primeira)}-${String(dia).padStart(2, "0")}`;
   }
-  const valor = typeof c.valor_total === "number" ? c.valor_total : parseFloat(c.valor_total);
+  const parcelas = Number(c.parcelas) > 1 ? Math.round(Number(c.parcelas)) : 1;
+  // Valor exato da parcela cobrada pelo banco (ele arredonda e ajusta a última)
+  const valorParcela = Number(c.valor_parcela) > 0 ? Number(c.valor_parcela) : null;
+  let valor = typeof c.valor_total === "number" ? c.valor_total : parseFloat(c.valor_total);
+  const valorEstimado = !Number.isFinite(valor) && valorParcela !== null;
+  if (valorEstimado) valor = Math.round(valorParcela * parcelas * 100) / 100;
   const banco = c.cartao && c.cartao.banco_emissor;
   return {
     id: c.guid_anexo || c.guid_mensagem || c.id_fatura || `item-${i}`,
     data,
     dataEstimada: data !== c.data_compra,
+    valorEstimado,
+    valorParcela,
     dataMensagem: c.data_mensagem || "",
     local: c.local_compra || "Local não informado",
     descricao: c.descricao_compra || "",
     categoria: CATEGORIAS.includes(c.categoria) ? c.categoria : "Outros",
     valor: Number.isFinite(valor) ? valor : null,
     moeda: (c.moeda || MOEDA_PRINCIPAL).toUpperCase(),
-    parcelas: Number(c.parcelas) > 1 ? Math.round(Number(c.parcelas)) : 1,
+    parcelas,
     cartao: nomeBanco(banco) || FORMAS[c.forma_pagamento] || "Outras formas",
     cartaoDetalhe: c.cartao ? [c.cartao.bandeira, c.cartao.final && `final ${c.cartao.final}`].filter(Boolean).join(" ") : "",
     forma: c.forma_pagamento || "",
@@ -162,12 +169,20 @@ function datasDaParcela(d, p) {
   return { chave: d.cartao, mes: chaveMes(vence), corte, vence };
 }
 
+// Parcela p (0 = primeira). Com o valor exato do banco, a última leva a diferença.
+function valorDaParcela(d, p) {
+  if (!d.valorParcela) return d.valor / d.parcelas;
+  if (p < d.parcelas - 1 || d.valorEstimado) return d.valorParcela;
+  const ultima = d.valor - d.valorParcela * (d.parcelas - 1);
+  return ultima > 0 ? Math.round(ultima * 100) / 100 : d.valorParcela;
+}
+
 // { "2027-01": { "BBVA": { total, corte, vence, itens: [{ d, n, valor }] } } }
 function fluxoPorMes() {
   const meses = {};
   despesas.filter(principal).forEach((d) => {
-    const parcela = d.valor / d.parcelas;
     for (let p = 0; p < d.parcelas; p++) {
+      const parcela = valorDaParcela(d, p);
       const { chave, mes, corte, vence } = datasDaParcela(d, p);
       const f = ((meses[mes] ||= {})[chave] ||= { total: 0, corte, vence, itens: [] });
       f.total += parcela;
@@ -327,8 +342,9 @@ function renderFluxo(meses) {
       f.itens.sort((a, b) => a.d.data.localeCompare(b.d.data)).forEach(({ d, n, valor }) => {
         const li = document.createElement("li");
         li.innerHTML = "<span></span><span></span><span></span>";
-        li.children[0].textContent = d.ancora ? "MSI" : formatarData(d.data).slice(0, 5);
-        li.children[0].title = d.ancora ? "Meses sem juros (data da compra não informada)" : "";
+        const semData = d.ancora && d.dataEstimada;
+        li.children[0].textContent = semData ? "MSI" : formatarData(d.data).slice(0, 5);
+        li.children[0].title = semData ? "Meses sem juros (data da compra não informada)" : "";
         const nome = d.fatura && d.descricao && d.descricao !== d.local ? `${d.local} — ${d.descricao}` : d.local;
         li.children[1].textContent = `${nome}${d.parcelas > 1 ? ` · parcela ${n}/${d.parcelas}` : ""}`;
         li.children[2].textContent = moeda(valor);
@@ -378,8 +394,10 @@ function renderLista(lista) {
     if (d.parcelas > 1) tag(`${d.parcelas}x`);
     if (d.texto) tag("por mensagem");
     if (d.fatura) tag("da fatura");
-    if (d.ancora) tag("data estimada", "aviso-tag");
+    if (d.ancora && d.dataEstimada) tag("data estimada", "aviso-tag");
     else if (d.dataEstimada) tag("data da mensagem", "aviso-tag");
+    if (d.valorEstimado) tag("valor estimado", "aviso-tag");
+    if (d.valor !== null && d.valor < 0) tag("devolução");
     if (!d.lancado) tag("falta lançar", "pendente");
 
     li.querySelector(".valor").textContent = d.valor === null ? "—" : moeda(d.valor, d.moeda);
@@ -393,10 +411,12 @@ function renderLista(lista) {
       dd.textContent = valor;
       dl.append(dt, dd);
     };
-    if (d.parcelas > 1 && d.valor !== null) linha("Parcelas", `${d.parcelas} × ${moeda(d.valor / d.parcelas, d.moeda)}`);
+    if (d.parcelas > 1 && d.valor !== null) linha("Parcelas", `${d.parcelas} × ${moeda(d.valorParcela || d.valor / d.parcelas, d.moeda)}`);
+    if (d.valorEstimado) linha("Valor", "estimado: a fatura mostra só a parcela, não o valor original da compra");
     linha("Pagamento", [d.cartao, d.cartaoDetalhe, d.forma && `(${d.forma})`].filter(Boolean).join(" "));
     linha("Enviado em", d.dataMensagem);
-    if (d.ancora) linha("Na fatura", `parcela ${d.ancora.numero}/${d.parcelas} no corte de ${formatarData(d.ancora.corte)} (data da compra não informada; mês estimado pela 1ª parcela)`);
+    if (d.ancora) linha("Na fatura", `parcela ${d.ancora.numero}/${d.parcelas} no corte de ${formatarData(d.ancora.corte)}` +
+      (d.dataEstimada ? " (data da compra não informada; mês estimado pela 1ª parcela)" : ""));
     linha("Comprovante", d.arquivo || (d.texto ? "informado por mensagem de texto" : d.fatura ? "lançado a partir da fatura do cartão" : ""));
     linha("Observações", d.observacoes);
     ul.appendChild(li);
