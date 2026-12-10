@@ -181,3 +181,28 @@ li.item.lancado .desc .t { color: var(--suave); }
   .detalhes { grid-template-columns: 1fr; margin-left: 0; }
   .detalhes dt { margin-top: .3rem; }
 }
+
+/* Fluxo por fatura */
+details.fluxo-mes { display: block; padding: 0; cursor: default; }
+details.fluxo-mes > summary {
+  display: grid; grid-template-columns: 1fr auto; gap: .2rem .5rem;
+  padding: .5rem .25rem; cursor: pointer; list-style: none;
+}
+details.fluxo-mes > summary::-webkit-details-marker { display: none; }
+details.fluxo-mes > summary .m::before { content: "▸ "; color: var(--suave); }
+details.fluxo-mes[open] > summary .m::before { content: "▾ "; }
+details.fluxo-mes[open] { background: #f7f9fb; }
+.faturas { display: grid; gap: .6rem; padding: 0 .5rem .75rem 1.1rem; }
+.fatura-topo { display: grid; grid-template-columns: auto auto 1fr auto; gap: .5rem; align-items: baseline; font-size: .9rem; }
+.fatura-topo i { width: .7rem; height: .7rem; border-radius: 3px; display: inline-block; }
+.fatura-topo .quando { color: var(--suave); font-size: .78rem; }
+.fatura ul { margin: .25rem 0 0 1.2rem; }
+.fatura li {
+  display: grid; grid-template-columns: 3rem 1fr auto; gap: .5rem; padding: .15rem 0;
+  font-size: .82rem; border-bottom: 1px dashed var(--borda); font-variant-numeric: tabular-nums;
+}
+.fatura li:last-child { border-bottom: 0; }
+@media (max-width: 560px) {
+  .fatura-topo { grid-template-columns: auto 1fr auto; }
+  .fatura-topo .quando { grid-column: 2 / -1; grid-row: 2; }
+}

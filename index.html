@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icone.png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <title>Despesas de Casa</title>
-  <link rel="stylesheet" href="style.css?v=1" />
+  <link rel="stylesheet" href="style.css?v=2" />
 </head>
 <body>
   <header>
@@ -57,9 +57,9 @@
         <small id="totalCompras" class="rodape-card"></small>
       </div>
       <div class="card">
-        <span class="rotulo">Cai neste mês (com parcelas)</span>
+        <span class="rotulo">A pagar neste mês</span>
         <strong id="totalFluxoMes" class="alerta">$0.00</strong>
-        <small class="rodape-card">parcelas de compras anteriores incluídas</small>
+        <small class="rodape-card">faturas dos cartões (com parcelas) + à vista</small>
       </div>
       <div class="card">
         <span class="rotulo">Falta lançar</span>
@@ -77,8 +77,10 @@
 
     <section class="painel">
       <h2>Fluxo de pagamento</h2>
-      <p class="sub">Quanto cai em cada mês, por cartão. Compras parceladas são divididas igualmente
-        a partir do mês da compra. Toque num mês para ver os lançamentos.</p>
+      <p class="sub">Quanto vocês pagam em cada mês, por cartão. Cada compra entra na fatura
+        conforme o dia de corte do cartão, e cada parcela na fatura seguinte; o mês é o da data limite de
+        pagamento (estimada em 20 dias após o corte). Toque num mês para ver as compras de cada fatura.</p>
+      <label class="check sub"><input type="checkbox" id="fluxoAnteriores" /> Mostrar meses anteriores</label>
       <div id="fluxoLegenda" class="fluxo-legenda"></div>
       <div id="fluxo"></div>
     </section>
@@ -120,6 +122,6 @@
     </section>
   </main>
 
-  <script type="module" src="app.js?v=1"></script>
+  <script type="module" src="app.js?v=2"></script>
 </body>
 </html>
