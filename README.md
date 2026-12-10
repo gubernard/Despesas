@@ -58,12 +58,19 @@ O instalador pede a senha (mínimo de 10 caracteres), guarda nas Chaves, cria o 
 launchd e já faz a primeira publicação.
 
 O `git push` precisa de uma credencial do GitHub no Mac (o GitHub não aceita a senha da conta).
-Faça uma vez, **antes** do instalador:
-```bash
-brew install gh
-gh auth login --hostname github.com --git-protocol https --web
-gh auth setup-git
-```
+Faça uma vez, **antes** do instalador (funciona em Mac Intel, sem Homebrew):
+
+1. Crie um token em github.com/settings/personal-access-tokens/new: *Only select repositories*
+   › **Despesas**; *Repository permissions › Contents*: **Read and write**.
+2. No Terminal:
+   ```bash
+   git config --global credential.helper osxkeychain
+   cd ~/Despesas && bash sync/sincronizar.sh --forcar
+   ```
+   Em *Username* digite `gubernard` e em *Password* cole o token. O macOS guarda nas Chaves.
+
+Quando o token expirar, o log mostra "git push falhou": gere outro token, apague o antigo em
+Acesso às Chaves (busque "github.com") e repita o passo 2.
 
 - Log: `~/Library/Logs/despesas-sync.log`
 - Forçar uma publicação: `bash sync/sincronizar.sh --forcar`

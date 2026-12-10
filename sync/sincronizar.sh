@@ -106,5 +106,5 @@ for tentativa in 1 2 3 4; do
   sleep $((tentativa * 10))
   git pull --rebase --quiet origin "$RAMO" || true
 done
-log "ERRO: git push falhou (credencial do GitHub? rode: gh auth login && gh auth setup-git). Tento de novo na próxima vez."
+log "ERRO: git push falhou (credencial do GitHub? rode no Terminal: cd ~/Despesas && bash sync/sincronizar.sh --forcar e informe usuário + token; ver README). Tento de novo na próxima vez."
 exit 1
