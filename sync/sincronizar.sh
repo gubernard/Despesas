@@ -14,7 +14,9 @@ ITERACOES=200000   # igual a ITERACOES em cripto.js
 TRAVA="${TMPDIR:-/tmp}/despesas-sync.lock"
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-export GIT_TERMINAL_PROMPT=0   # sem credencial, falha em vez de esperar uma senha que ninguém vai digitar
+# Em segundo plano (launchd) não há quem digite: falha em vez de esperar uma senha.
+# No Terminal, deixa o git pedir usuário + token (o macOS guarda nas Chaves).
+[ -t 0 ] || export GIT_TERMINAL_PROMPT=0
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
 # Evita duas execuções ao mesmo tempo (o launchd pode disparar várias vezes seguidas)
