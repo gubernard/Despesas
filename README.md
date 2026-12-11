@@ -127,3 +127,8 @@ sync/instalar.sh                senha nas Chaves + agente do launchd
 
 A criptografia é `openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256`. Se mudar as
 iterações, mude também em `cripto.js`.
+
+## Publicar mudanças no dashboard
+Ao alterar `app.js`, `style.css` ou `index.html`, aumente o número da versão em três lugares:
+`VERSAO` no `app.js`, o arquivo `versao.txt` e os `?v=` do `index.html`. Os aparelhos com a
+versão antiga percebem a diferença ao abrir o dashboard e recarregam sozinhos.
