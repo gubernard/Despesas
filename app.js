@@ -31,7 +31,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "5";
+const VERSAO = "6";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -228,16 +228,16 @@ function render() {
   $("totalPendente").textContent = String(pendentes.length);
   $("valorPendente").textContent = pendentes.length ? moeda(soma(pendentes.filter(principal))) : "tudo lançado";
 
-  // Comparação com o mês anterior: variação em % e em dinheiro
+  // Total a pagar (faturas com parcelas + à vista) comparado ao do mês anterior
   const mesAnt = deslocarMes(mesSelecionado, -1);
-  const anterior = soma(doMes(mesAnt).filter(principal));
+  const aPagar = totalDoMes(fluxo[mesSelecionado]);
+  const anterior = totalDoMes(fluxo[mesAnt]);
   const curto = (k) => nomeMes(k).replace(/ de \d{4}$/, "");
-  const emAndamento = mesSelecionado === chaveMes(new Date()) ? " (até hoje)" : "";
   $("totalAnterior").textContent =
-    `${curto(mesAnt)}: ${moeda(anterior)} · ${curto(mesSelecionado)}${emAndamento}: ${moeda(total)}`;
+    `${curto(mesAnt)}: ${moeda(anterior)} · ${curto(mesSelecionado)}: ${moeda(aPagar)}`;
   const comp = $("comparacao");
   const dif = $("diferenca");
-  const delta = Math.round((total - anterior) * 100) / 100;
+  const delta = Math.round((aPagar - anterior) * 100) / 100;
   const classe = delta > 0 ? "erro" : delta < 0 ? "ok" : "";
   dif.className = "diferenca " + classe;
   comp.className = classe;
