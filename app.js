@@ -224,17 +224,27 @@ function render() {
   $("totalPendente").textContent = String(pendentes.length);
   $("valorPendente").textContent = pendentes.length ? moeda(soma(pendentes.filter(principal))) : "tudo lançado";
 
-  const anterior = soma(doMes(deslocarMes(mesSelecionado, -1)).filter(principal));
-  $("totalAnterior").textContent = `${nomeMes(deslocarMes(mesSelecionado, -1))}: ${moeda(anterior)}`;
+  // Comparação com o mês anterior: variação em % e em dinheiro
+  const mesAnt = deslocarMes(mesSelecionado, -1);
+  const anterior = soma(doMes(mesAnt).filter(principal));
+  const curto = (k) => nomeMes(k).replace(/ de \d{4}$/, "");
+  const emAndamento = mesSelecionado === chaveMes(new Date()) ? " (até hoje)" : "";
+  $("totalAnterior").textContent =
+    `${curto(mesAnt)}: ${moeda(anterior)} · ${curto(mesSelecionado)}${emAndamento}: ${moeda(total)}`;
   const comp = $("comparacao");
+  const dif = $("diferenca");
+  const delta = Math.round((total - anterior) * 100) / 100;
+  const classe = delta > 0 ? "erro" : delta < 0 ? "ok" : "";
+  dif.className = "diferenca " + classe;
+  comp.className = classe;
   if (anterior > 0) {
-    const pct = ((total - anterior) / anterior) * 100;
-    comp.textContent = `${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(0)}%`;
-    comp.className = pct > 0 ? "erro" : "ok";
+    const pct = (delta / anterior) * 100;
+    comp.textContent = delta === 0 ? "= 0%" : `${delta > 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(0)}%`;
   } else {
     comp.textContent = "—";
-    comp.className = "";
   }
+  dif.textContent = delta === 0 ? "sem variação"
+    : `${delta > 0 ? "+" : "−"}${moeda(Math.abs(delta))}`;
 
   // Outras moedas e valores ausentes não entram nas somas
   const outras = {};
