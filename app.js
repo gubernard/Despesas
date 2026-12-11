@@ -31,7 +31,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "6";
+const VERSAO = "7";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -233,8 +233,8 @@ function render() {
   const aPagar = totalDoMes(fluxo[mesSelecionado]);
   const anterior = totalDoMes(fluxo[mesAnt]);
   const curto = (k) => nomeMes(k).replace(/ de \d{4}$/, "");
-  $("totalAnterior").textContent =
-    `${curto(mesAnt)}: ${moeda(anterior)} · ${curto(mesSelecionado)}: ${moeda(aPagar)}`;
+  // O valor do mês selecionado já está no card "A pagar neste mês"
+  $("totalAnterior").textContent = `${curto(mesAnt)}: ${moeda(anterior)}`;
   const comp = $("comparacao");
   const dif = $("diferenca");
   const delta = Math.round((aPagar - anterior) * 100) / 100;
