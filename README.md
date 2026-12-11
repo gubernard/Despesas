@@ -36,9 +36,10 @@ GitHub Pages: data/despesas.enc  →  iPhone / iPad / Mac abrem o link e digitam
 | Lançamentos | Lista com busca e filtros. Toque num item para ver as parcelas, o cartão, o comprovante e as observações |
 
 ### Pago / não pago
-Cada pagamento (compra à vista, parcela, fatura do cartão) tem a situação **Pago** ou **Não pago**:
+O controle é para os pagamentos feitos à mão (dinheiro, transferência, outros). O que foi pago
+no **cartão de crédito ou débito** já conta como **pago** (a fatura do cartão segue no fluxo).
 
-- Já venceu (data da parcela, ou data limite da fatura do cartão, até hoje): **pago**. Futuro: **não pago**.
+- Já venceu (data da compra ou da parcela até hoje): **pago**. Futuro: **não pago**.
 - **Comprovante enviado ao grupo** com o valor de uma parcela de contrato/financiamento/aluguel
   (diferença até 1%, entre 20 dias antes e 10 dias depois da data da parcela) marca essa parcela
   como paga. Com o valor total da fatura de um cartão (diferença até $1, entre o corte e 10 dias

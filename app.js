@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=10";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=10";
+import { descriptografar } from "./cripto.js?v=11";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=11";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -32,7 +32,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "10";
+const VERSAO = "11";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -186,7 +186,13 @@ const soma = (lista) => lista.reduce((s, d) => s + d.valor, 0);
 // Débito, dinheiro, transferência e cartões sem corte cadastrado: mês da compra.
 const iso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 const hoje = () => iso(new Date());
-const ehCartao = (d) => !d.cronograma && d.forma !== "debito" && Boolean(CARTOES_CREDITO[d.cartao]);
+// Compra no cartão de crédito: entra na fatura. Débito, dinheiro e transferência, não, mesmo
+// que o banco tenha cartão. Com cronograma de dia fixo, só se a forma for "credito".
+const ehCartao = (d) => Boolean(CARTOES_CREDITO[d.cartao]) && !["debito", "dinheiro", "transferencia"].includes(d.forma) &&
+  (d.forma === "credito" || !d.cronograma);
+// Pagamentos que vocês fazem à mão (dinheiro, transferência...): só esses têm controle de pago.
+// Cartão de crédito e débito já são pagos na compra.
+const pagaAMao = (d) => !ehCartao(d) && d.forma !== "debito" && d.forma !== "credito";
 
 // dataPag = dia em que a parcela é paga (data limite da fatura, ou a data da parcela)
 function datasDaParcela(d, p) {
@@ -201,7 +207,7 @@ const chaveSemCartao = (d) => d.forma === "debito" ? "Débito"
 
 function datasBase(d, p) {
   const credito = ehCartao(d) && CARTOES_CREDITO[d.cartao];
-  const cron = d.cronograma && d.cronograma[p + 1];
+  const cron = !credito && d.cronograma && d.cronograma[p + 1];
   if (cron) {
     const [a, m, dia] = cron.data.split("-").map(Number);
     return { chave: chaveSemCartao(d), mes: cron.data.slice(0, 7), corte: null, vence: null, quando: new Date(a, m - 1, dia) };
@@ -269,7 +275,7 @@ function calcularPagamentos(lista) {
 
   // 1. Parcelas de contratos, financiamentos, aluguel... (fora do cartão)
   const alvos = [];
-  lista.filter((d) => d.parcelas > 1 && !ehCartao(d) && principal(d)).forEach((d) =>
+  lista.filter((d) => d.parcelas > 1 && pagaAMao(d) && principal(d)).forEach((d) =>
     parcelasDe(d).forEach((x) => { if (manual(d, x.n) !== false) alvos.push({ d, x }); }));
   recibos.forEach((r) => {
     let melhor = null, menor = Infinity;
@@ -304,7 +310,14 @@ function calcularPagamentos(lista) {
   // 3. Situação final de cada parcela
   lista.forEach((d) => {
     const ps = parcelasDe(d);
+    const aMao = pagaAMao(d);
+    d.aMao = aMao;
     ps.forEach((x) => {
+      if (!aMao) {
+        x.auto = x.pago = true;
+        x.origemPago = ehCartao(d) || d.forma === "credito" ? "no cartão de crédito" : "no débito";
+        return;
+      }
       const m = manual(d, x.n);
       x.auto = Boolean(x.via) || x.dataPag <= dia;
       x.pago = m === undefined ? x.auto : Boolean(m);
@@ -475,21 +488,27 @@ function renderFluxo(meses) {
       fat.querySelector(".quando").textContent = f.corte
         ? `corte ${diaMes(f.corte)} · pagar até ~${diaMes(f.vence)}`
         : "pago no dia de cada compra ou parcela";
-      const aberto = f.itens.filter((i) => !i.x.pago).reduce((t, i) => t + i.valor, 0);
       fat.querySelector(".v").textContent = moeda(f.total);
-      fat.querySelector(".quando").textContent += aberto < 0.005 ? " · ✓ pago" : aberto < f.total - 0.005 ? ` · falta ${moeda(aberto)}` : " · não pago";
+      const aMao = f.itens.filter((i) => i.d.aMao);
+      if (aMao.length) {
+        const aberto = aMao.filter((i) => !i.x.pago).reduce((t, i) => t + i.valor, 0);
+        const totalAMao = aMao.reduce((t, i) => t + i.valor, 0);
+        fat.querySelector(".quando").textContent += aberto < 0.005 ? " · ✓ pago" : aberto < totalAMao - 0.005 ? ` · falta ${moeda(aberto)}` : " · não pago";
+      }
       const ul = fat.querySelector("ul");
       f.itens.sort((a, b) => a.d.data.localeCompare(b.d.data)).forEach(({ d, n, valor, x }) => {
         const li = document.createElement("li");
-        li.className = x.pago ? "paga" : "nao-paga";
-        li.title = x.pago ? `Pago (${x.origemPago})` : "Não pago";
+        if (d.aMao) {
+          li.className = x.pago ? "paga" : "nao-paga";
+          li.title = x.pago ? `Pago (${x.origemPago})` : "Não pago";
+        }
         li.innerHTML = "<span></span><span></span><span></span>";
         const semData = d.ancora && d.dataEstimada;
         li.children[0].textContent = semData ? "MSI" : formatarData(x.corte ? d.data : x.dataPag).slice(0, 5);
         li.children[0].title = semData ? "Meses sem juros (data da compra não informada)" : "";
         const nome = d.fatura && d.descricao && d.descricao !== d.local ? `${d.local} — ${d.descricao}` : d.local;
         li.children[1].textContent = `${nome}${d.parcelas > 1 ? ` · parcela ${n}/${d.parcelas}` : ""}`;
-        li.children[2].textContent = `${x.pago ? "✓ " : ""}${moeda(valor)}`;
+        li.children[2].textContent = `${d.aMao && x.pago ? "✓ " : ""}${moeda(valor)}`;
         ul.appendChild(li);
       });
       faturas.appendChild(fat);
@@ -541,7 +560,7 @@ function renderLista(lista) {
     else if (d.dataEstimada) tag("data da mensagem", "aviso-tag");
     if (d.valorEstimado) tag("valor estimado", "aviso-tag");
     if (d.valor !== null && d.valor < 0) tag("devolução");
-    if (d.parcelas > 1 && d.nPagas !== undefined) tag(`${d.nPagas}/${d.parcelas} pagas`, d.pago ? "" : "pendente");
+    if (d.aMao && d.parcelas > 1 && d.nPagas !== undefined) tag(`${d.nPagas}/${d.parcelas} pagas`, d.pago ? "" : "pendente");
     else if (!d.pago && !d.oculto) tag("não pago", "pendente");
     if (d.oculto) tag("oculto", "aviso-tag");
     else if (d.edicao) tag("editado", "editado");
@@ -568,7 +587,7 @@ function renderLista(lista) {
     const ps = d._parcelas || [];
     const recibos = ps.filter((x) => x.via).map((x) => `${d.parcelas > 1 ? `parcela ${x.n}: ` : ""}${x.via.arquivo || x.via.local} (${formatarData(x.via.data)})`);
     if (recibos.length) linha("Pago com", [...new Set(recibos)].join(" · "));
-    const proxima = ps.find((x) => !x.pago);
+    const proxima = d.aMao && ps.find((x) => !x.pago);
     if (proxima) linha("Próximo pagamento", `${d.parcelas > 1 ? `parcela ${proxima.n} · ` : ""}${formatarData(proxima.dataPag)} · ${moeda(proxima.valor, d.moeda)}`);
     if (d.edicao) linha("Editado", [d.edicao.por, d.edicao.em && new Date(d.edicao.em).toLocaleString("pt-BR",
       { dateStyle: "short", timeStyle: "short" })].filter(Boolean).join(" em "));
@@ -739,7 +758,9 @@ function abrirEdicao(d) {
   // Pago / não pago de cada parcela
   const box = $("edPagas");
   box.innerHTML = "";
-  (d._parcelas || []).forEach((x) => {
+  if (d.aMao === false) box.innerHTML = '<p class="sub">Pago no cartão (crédito ou débito): não precisa controlar. ' +
+    'Para controlar, troque a forma de pagamento para dinheiro ou transferência.</p>';
+  else (d._parcelas || []).forEach((x) => {
     const l = document.createElement("label");
     l.className = "check";
     l.innerHTML = '<input type="checkbox" /><span></span>';
@@ -751,7 +772,7 @@ function abrirEdicao(d) {
       (x.origemPago && x.origemPago !== "data já passou" ? ` (${x.origemPago})` : "");
     box.appendChild(l);
   });
-  $("edPagasTodas").hidden = (d._parcelas || []).length < 3;
+  $("edPagasTodas").hidden = d.aMao === false || (d._parcelas || []).length < 3;
   requestAnimationFrame(() => {   // mostra a partir da primeira parcela em aberto
     const aberta = box.querySelector("input:not(:checked)");
     if (aberta) box.scrollTop = aberta.parentElement.offsetTop - box.offsetTop - 30;
