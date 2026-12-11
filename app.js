@@ -29,6 +29,10 @@ const CARTOES_CREDITO = {
 const DIAS_PARA_PAGAR = 20;
 const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: "Débito", credito: "Crédito (sem banco)", outro: "Outras formas" };
 
+// Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
+// e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
+const VERSAO = "5";
+
 const $ = (id) => document.getElementById(id);
 const fmt = {};
 function moeda(v, cod = MOEDA_PRINCIPAL) {
@@ -568,7 +572,27 @@ $("btnExportar").addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
+// ---------- Atualização do código ----------
+// O Safari (e o app da Tela de Início) guarda a página por um tempo. Se o servidor tiver
+// uma versão mais nova, recarrega num endereço novo (?v=...), que não vem do cache.
+async function verificarVersao() {
+  try {
+    const r = await fetch(`versao.txt?t=${Date.now()}`, { cache: "no-store" });
+    if (!r.ok) return;
+    const nova = (await r.text()).trim();
+    if (!nova || nova === VERSAO || sessionStorage.getItem("despesas-recarregou") === nova) return;
+    sessionStorage.setItem("despesas-recarregou", nova);
+    const url = new URL(location.href);
+    url.searchParams.set("v", nova);
+    location.replace(url.toString());
+  } catch (_) { /* sem internet: segue com o que tem */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") verificarVersao();
+});
+
 // ---------- Inicialização ----------
+verificarVersao();
 (async function iniciar() {
   if (new URLSearchParams(location.search).has("exemplo")) {
     const json = await (await fetch(ARQUIVO_EXEMPLO)).json();
