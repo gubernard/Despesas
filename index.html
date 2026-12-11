@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icone.png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <title>Despesas de Casa</title>
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <header>
@@ -62,8 +62,8 @@
         <small class="rodape-card">faturas dos cartões (com parcelas) + à vista</small>
       </div>
       <div class="card">
-        <span class="rotulo">Falta lançar</span>
-        <strong id="totalPendente" class="alerta">0</strong>
+        <span class="rotulo">Falta pagar neste mês</span>
+        <strong id="totalPendente" class="alerta">$0.00</strong>
         <small id="valorPendente" class="rodape-card"></small>
       </div>
       <div class="card">
@@ -105,9 +105,9 @@
           <select id="filtroCategoria"><option value="">Todas as categorias</option></select>
           <select id="filtroPessoa"><option value="">Todos</option></select>
           <select id="filtroStatus">
-            <option value="">Lançados e não</option>
-            <option value="pendente">Falta lançar</option>
-            <option value="lancado">Já lançados</option>
+            <option value="">Pagos e não pagos</option>
+            <option value="naopago">Não pagos</option>
+            <option value="pago">Pagos</option>
             <option value="oculto">Ocultos</option>
           </select>
         </div>
@@ -150,8 +150,12 @@
         <label>Banco do cartão <input type="text" name="banco_emissor" list="edBancos" placeholder="BBVA, Banamex..." /></label>
         <label>Pessoa <input type="text" name="enviado_por" list="edPessoas" /></label>
         <label class="largo">Observações <textarea name="observacoes" rows="2"></textarea></label>
-        <label class="check largo"><input type="checkbox" name="lancado" /> Já lançado</label>
       </div>
+      <fieldset class="ed-pagas">
+        <legend>Pagamento</legend>
+        <div id="edPagas"></div>
+        <button type="button" id="edPagasTodas" class="secundario">Marcar / desmarcar todas</button>
+      </fieldset>
       <datalist id="edBancos"><option value="BBVA"></option><option value="Banamex"></option><option value="Mercado Pago"></option></datalist>
       <datalist id="edPessoas"><option value="Gustavo"></option><option value="Gabriela"></option></datalist>
 
@@ -176,6 +180,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="app.js?v=9"></script>
+  <script type="module" src="app.js?v=10"></script>
 </body>
 </html>
