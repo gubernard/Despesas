@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=9";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=9";
+import { descriptografar } from "./cripto.js?v=10";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=10";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -32,7 +32,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "9";
+const VERSAO = "10";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -84,7 +84,13 @@ function normalizar(c, i, edicao) {
     const primeira = new Date(a, m - 1 - (ancora.numero - 1), dia);
     data = `${chaveMes(primeira)}-${String(dia).padStart(2, "0")}`;
   }
-  const parcelas = Number(c.parcelas) > 1 ? Math.round(Number(c.parcelas)) : 1;
+  // Contratos e financiamentos com dia fixo: a tarefa grava as datas e valores de cada parcela
+  const cron = (Array.isArray(c.cronograma_parcelas) ? c.cronograma_parcelas : [])
+    .filter((p) => p && /^\d{4}-\d{2}-\d{2}$/.test(p.data || "") && Number(p.parcela) >= 1);
+  const cronograma = cron.length ? Object.fromEntries(cron.map((p) =>
+    [Math.round(Number(p.parcela)), { data: p.data, valor: Number(p.valor) > 0 ? Number(p.valor) : null }])) : null;
+  const maiorCron = cron.length ? Math.max(...cron.map((p) => Math.round(Number(p.parcela)))) : 1;
+  const parcelas = Math.max(Number(c.parcelas) > 1 ? Math.round(Number(c.parcelas)) : 1, maiorCron);
   // Valor exato da parcela cobrada pelo banco (ele arredonda e ajusta a última)
   const valorParcela = Number(c.valor_parcela) > 0 ? Number(c.valor_parcela) : null;
   let valor = typeof c.valor_total === "number" ? c.valor_total : parseFloat(c.valor_total);
@@ -111,10 +117,10 @@ function normalizar(c, i, edicao) {
     cartaoDetalhe: c.cartao ? [c.cartao.bandeira, c.cartao.final && `final ${c.cartao.final}`].filter(Boolean).join(" ") : "",
     forma: c.forma_pagamento || "",
     pessoa: c.enviado_por || "—",
-    lancado: Boolean(c.lancado),
     texto: c.origem === "mensagem_texto",
     fatura: c.origem === "fatura_cartao",
     ancora,
+    cronograma,
     arquivo: c.arquivo || "",
     observacoes: c.observacoes || "",
   };
@@ -162,7 +168,10 @@ function montar() {
     const e = edicoes[idDe(c, i)];
     return normalizar(aplicar(c, e), i, e);
   }).filter((d) => d.data));
-  despesas = todas.filter((d) => !d.oculto);
+  const visiveis = todas.filter((d) => !d.oculto);
+  calcularPagamentos(visiveis);
+  // Comprovantes que pagaram uma parcela ou uma fatura já estão contados nela
+  despesas = visiveis.filter((d) => !d.pagaParcela && !d.pagaFatura);
 }
 
 // ---------- Cálculos ----------
@@ -175,8 +184,28 @@ const soma = (lista) => lista.reduce((s, d) => s + d.valor, 0);
 // daquele mês; depois do corte, na do mês seguinte. A parcela N entra N-1 faturas depois.
 // O mês de pagamento é o da data limite (corte + DIAS_PARA_PAGAR).
 // Débito, dinheiro, transferência e cartões sem corte cadastrado: mês da compra.
+const iso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+const hoje = () => iso(new Date());
+const ehCartao = (d) => !d.cronograma && d.forma !== "debito" && Boolean(CARTOES_CREDITO[d.cartao]);
+
+// dataPag = dia em que a parcela é paga (data limite da fatura, ou a data da parcela)
 function datasDaParcela(d, p) {
-  const credito = d.forma !== "debito" && CARTOES_CREDITO[d.cartao];
+  const r = datasBase(d, p);
+  r.dataPag = iso(r.vence || r.quando);
+  return r;
+}
+// Pago fora do cartão a um banco que também tem cartão (ex. financiamento BBVA por
+// transferência): fica separado da fatura do cartão no fluxo
+const chaveSemCartao = (d) => d.forma === "debito" ? "Débito"
+  : CARTOES_CREDITO[d.cartao] ? `${d.cartao} · ${(FORMAS[d.forma] || "outra forma").replace(/ \(.*\)$/, "")}` : d.cartao;
+
+function datasBase(d, p) {
+  const credito = ehCartao(d) && CARTOES_CREDITO[d.cartao];
+  const cron = d.cronograma && d.cronograma[p + 1];
+  if (cron) {
+    const [a, m, dia] = cron.data.split("-").map(Number);
+    return { chave: chaveSemCartao(d), mes: cron.data.slice(0, 7), corte: null, vence: null, quando: new Date(a, m - 1, dia) };
+  }
   if (credito && d.ancora) {
     const [a, m, dia] = d.ancora.corte.split("-").map(Number);
     const corte = new Date(a, m - 1 + p - (d.ancora.numero - 1), dia);
@@ -185,8 +214,9 @@ function datasDaParcela(d, p) {
   }
   const [a, m, dia] = d.data.split("-").map(Number);
   if (!credito) {
-    const quando = new Date(a, m - 1 + p, Math.min(dia, 28));
-    return { chave: d.forma === "debito" ? "Débito" : d.cartao, mes: chaveMes(quando), corte: null, vence: null };
+    const ultimo = new Date(a, m + p, 0).getDate();
+    const quando = new Date(a, m - 1 + p, Math.min(dia, ultimo));
+    return { chave: chaveSemCartao(d), mes: chaveMes(quando), corte: null, vence: null, quando };
   }
   const corte = new Date(a, m - 1 + (dia > credito.corte ? 1 : 0) + p, credito.corte);
   const vence = new Date(corte.getFullYear(), corte.getMonth(), corte.getDate() + DIAS_PARA_PAGAR);
@@ -195,25 +225,94 @@ function datasDaParcela(d, p) {
 
 // Parcela p (0 = primeira). Com o valor exato do banco, a última leva a diferença.
 function valorDaParcela(d, p) {
+  const cron = d.cronograma && d.cronograma[p + 1];
+  if (cron && cron.valor) return cron.valor;
   if (!d.valorParcela) return d.valor / d.parcelas;
   if (p < d.parcelas - 1 || d.valorEstimado) return d.valorParcela;
   const ultima = d.valor - d.valorParcela * (d.parcelas - 1);
   return ultima > 0 ? Math.round(ultima * 100) / 100 : d.valorParcela;
 }
 
-// { "2027-01": { "BBVA": { total, corte, vence, itens: [{ d, n, valor }] } } }
-function fluxoPorMes() {
+// Parcelas de um lançamento: [{ n, valor, chave, mes, corte, vence, dataPag, pago, via }]
+function parcelasDe(d) {
+  return (d._parcelas ||= Array.from({ length: d.parcelas }, (_, p) =>
+    ({ n: p + 1, valor: valorDaParcela(d, p), ...datasDaParcela(d, p), pago: false, via: null, origemPago: "" })));
+}
+
+// { "2027-01": { "BBVA": { total, corte, vence, itens: [{ d, n, valor, x }] } } }
+function fluxoDe(lista) {
   const meses = {};
-  despesas.filter(principal).forEach((d) => {
-    for (let p = 0; p < d.parcelas; p++) {
-      const parcela = valorDaParcela(d, p);
-      const { chave, mes, corte, vence } = datasDaParcela(d, p);
-      const f = ((meses[mes] ||= {})[chave] ||= { total: 0, corte, vence, itens: [] });
-      f.total += parcela;
-      f.itens.push({ d, n: p + 1, valor: parcela });
-    }
+  lista.filter(principal).forEach((d) => {
+    parcelasDe(d).forEach((x) => {
+      const f = ((meses[x.mes] ||= {})[x.chave] ||= { total: 0, corte: x.corte, vence: x.vence, itens: [] });
+      f.total += x.valor;
+      f.itens.push({ d, n: x.n, valor: x.valor, x });
+    });
   });
   return meses;
+}
+const fluxoPorMes = () => fluxoDe(despesas);
+
+// ---------- Pago / não pago ----------
+// Cada parcela (ou pagamento à vista) já vencida conta como paga; as futuras, como não pagas.
+// Um comprovante enviado ao grupo com o valor de uma parcela de contrato/financiamento (até
+// 20 dias antes ou 10 depois da data) marca essa parcela como paga; um comprovante com o valor
+// total da fatura de um cartão marca a fatura inteira. Esse comprovante não conta de novo nos
+// totais (é o pagamento de algo que já está lá). Marcar à mão, na edição, prevalece sobre tudo.
+function calcularPagamentos(lista) {
+  const dia = hoje();
+  const manual = (d, n) => d.edicao && d.edicao.pagas ? d.edicao.pagas[n] : undefined;
+  lista.forEach((d) => { delete d._parcelas; delete d.pagaParcela; delete d.pagaFatura; });
+  const ehRecibo = (d) => !d.fatura && d.parcelas === 1 && !d.cronograma && !ehCartao(d) && principal(d) && d.valor > 0;
+  const recibos = lista.filter(ehRecibo).sort((a, b) => a.data.localeCompare(b.data));
+  const diasEntre = (a, b) => (new Date(a) - new Date(b)) / 864e5;
+
+  // 1. Parcelas de contratos, financiamentos, aluguel... (fora do cartão)
+  const alvos = [];
+  lista.filter((d) => d.parcelas > 1 && !ehCartao(d) && principal(d)).forEach((d) =>
+    parcelasDe(d).forEach((x) => { if (manual(d, x.n) !== false) alvos.push({ d, x }); }));
+  recibos.forEach((r) => {
+    let melhor = null, menor = Infinity;
+    alvos.forEach((a) => {
+      if (a.x.via || a.d === r || Math.abs(r.valor - a.x.valor) > Math.max(1, a.x.valor * 0.01)) return;
+      const dias = diasEntre(r.data, a.x.dataPag);
+      if (dias < -20 || dias > 10 || Math.abs(dias) >= menor) return;
+      melhor = a;
+      menor = Math.abs(dias);
+    });
+    if (melhor) {
+      melhor.x.via = r;
+      r.pagaParcela = { d: melhor.d, n: melhor.x.n };
+    }
+  });
+
+  // 2. Fatura inteira de um cartão
+  const fluxo = fluxoDe(lista.filter((d) => !d.pagaParcela));
+  recibos.filter((r) => !r.pagaParcela).forEach((r) => {
+    for (const [mes, cartoes] of Object.entries(fluxo)) {
+      for (const [cartao, f] of Object.entries(cartoes)) {
+        if (!f.corte || r.pagaFatura || f.pagaPor || Math.abs(r.valor - f.total) > 1) continue;
+        const dias = diasEntre(r.data, iso(f.vence));
+        if (r.data < iso(f.corte) || dias > 10) continue;
+        f.pagaPor = r;
+        r.pagaFatura = { cartao, mes };
+        f.itens.forEach(({ d, x }) => { if (manual(d, x.n) !== false) x.via ||= r; });
+      }
+    }
+  });
+
+  // 3. Situação final de cada parcela
+  lista.forEach((d) => {
+    const ps = parcelasDe(d);
+    ps.forEach((x) => {
+      const m = manual(d, x.n);
+      x.auto = Boolean(x.via) || x.dataPag <= dia;
+      x.pago = m === undefined ? x.auto : Boolean(m);
+      x.origemPago = m !== undefined ? "marcado à mão" : x.via ? "pelo comprovante" : x.pago ? "data já passou" : "";
+    });
+    d.nPagas = ps.filter((x) => x.pago).length;
+    d.pago = d.nPagas === ps.length;
+  });
 }
 
 const totalDoMes = (fluxoMes) => Object.values(fluxoMes || {}).reduce((s, f) => s + f.total, 0);
@@ -244,9 +343,10 @@ function render() {
   const fluxo = fluxoPorMes();
   $("totalFluxoMes").textContent = moeda(totalDoMes(fluxo[mesSelecionado]));
 
-  const pendentes = lista.filter((d) => !d.lancado);
-  $("totalPendente").textContent = String(pendentes.length);
-  $("valorPendente").textContent = pendentes.length ? moeda(soma(pendentes.filter(principal))) : "tudo lançado";
+  // Falta pagar: parcelas e compras que vencem neste mês e ainda não foram pagas
+  const abertas = Object.values(fluxo[mesSelecionado] || {}).flatMap((f) => f.itens).filter((i) => !i.x.pago);
+  $("totalPendente").textContent = moeda(abertas.reduce((t, i) => t + i.valor, 0));
+  $("valorPendente").textContent = abertas.length ? `${abertas.length} pagamento(s) em aberto` : "tudo pago";
 
   // Total a pagar (faturas com parcelas + à vista) comparado ao do mês anterior
   const mesAnt = deslocarMes(mesSelecionado, -1);
@@ -323,6 +423,10 @@ function renderFluxo(meses) {
   }
   const cores = coresCartoes();
   cores["Débito"] ||= "var(--serie-6)";
+  // Pagamentos fora do cartão a bancos (ex. "BBVA · Transferência") usam a cor do banco
+  Object.values(meses).forEach((m) => Object.keys(m).forEach((c) => {
+    cores[c] ||= cores[c.split(" · ")[0]] || "var(--serie-6)";
+  }));
   const totais = chaves.map((k) => totalDoMes(meses[k]));
   const maior = Math.max(...totais);
   const presentes = Object.keys(cores).filter((c) => chaves.some((k) => meses[k][c]));
@@ -370,18 +474,22 @@ function renderFluxo(meses) {
       fat.querySelector(".c").textContent = c;
       fat.querySelector(".quando").textContent = f.corte
         ? `corte ${diaMes(f.corte)} · pagar até ~${diaMes(f.vence)}`
-        : "pago na data da compra";
+        : "pago no dia de cada compra ou parcela";
+      const aberto = f.itens.filter((i) => !i.x.pago).reduce((t, i) => t + i.valor, 0);
       fat.querySelector(".v").textContent = moeda(f.total);
+      fat.querySelector(".quando").textContent += aberto < 0.005 ? " · ✓ pago" : aberto < f.total - 0.005 ? ` · falta ${moeda(aberto)}` : " · não pago";
       const ul = fat.querySelector("ul");
-      f.itens.sort((a, b) => a.d.data.localeCompare(b.d.data)).forEach(({ d, n, valor }) => {
+      f.itens.sort((a, b) => a.d.data.localeCompare(b.d.data)).forEach(({ d, n, valor, x }) => {
         const li = document.createElement("li");
+        li.className = x.pago ? "paga" : "nao-paga";
+        li.title = x.pago ? `Pago (${x.origemPago})` : "Não pago";
         li.innerHTML = "<span></span><span></span><span></span>";
         const semData = d.ancora && d.dataEstimada;
-        li.children[0].textContent = semData ? "MSI" : formatarData(d.data).slice(0, 5);
+        li.children[0].textContent = semData ? "MSI" : formatarData(x.corte ? d.data : x.dataPag).slice(0, 5);
         li.children[0].title = semData ? "Meses sem juros (data da compra não informada)" : "";
         const nome = d.fatura && d.descricao && d.descricao !== d.local ? `${d.local} — ${d.descricao}` : d.local;
         li.children[1].textContent = `${nome}${d.parcelas > 1 ? ` · parcela ${n}/${d.parcelas}` : ""}`;
-        li.children[2].textContent = moeda(valor);
+        li.children[2].textContent = `${x.pago ? "✓ " : ""}${moeda(valor)}`;
         ul.appendChild(li);
       });
       faturas.appendChild(fat);
@@ -402,14 +510,14 @@ function renderLista(lista) {
     .filter((d) => !busca || `${d.local} ${d.descricao} ${d.cartao} ${d.observacoes}`.toLowerCase().includes(busca))
     .filter((d) => !cat || d.categoria === cat)
     .filter((d) => !pessoa || d.pessoa === pessoa)
-    .filter((d) => !status || status === "oculto" || (status === "lancado" ? d.lancado : !d.lancado))
+    .filter((d) => !status || status === "oculto" || (status === "pago" ? d.pago : !d.pago))
     .sort((a, b) => b.data.localeCompare(a.data) || b.dataMensagem.localeCompare(a.dataMensagem));
 
   const ul = $("lista");
   ul.innerHTML = "";
   itens.forEach((d) => {
     const li = document.createElement("li");
-    li.className = "item" + (d.lancado ? " lancado" : "") + (d.oculto ? " oculto" : "");
+    li.className = "item" + (d.pago ? " pago" : "") + (d.oculto ? " oculto" : "");
     li.innerHTML = `
       <details>
         <summary>
@@ -419,8 +527,8 @@ function renderLista(lista) {
         </summary>
         <dl class="detalhes"></dl>
       </details>`;
-    li.querySelector(".status").textContent = d.lancado ? "✓" : "•";
-    li.querySelector(".status").title = d.lancado ? "Já lançado" : "Falta lançar";
+    li.querySelector(".status").textContent = d.pago ? "✓" : "•";
+    li.querySelector(".status").title = d.pago ? "Pago" : "Não pago";
     li.querySelector(".t").textContent = d.descricao && d.descricao !== d.local ? `${d.local} — ${d.descricao}` : d.local;
 
     const small = li.querySelector("small");
@@ -433,7 +541,8 @@ function renderLista(lista) {
     else if (d.dataEstimada) tag("data da mensagem", "aviso-tag");
     if (d.valorEstimado) tag("valor estimado", "aviso-tag");
     if (d.valor !== null && d.valor < 0) tag("devolução");
-    if (!d.lancado) tag("falta lançar", "pendente");
+    if (d.parcelas > 1 && d.nPagas !== undefined) tag(`${d.nPagas}/${d.parcelas} pagas`, d.pago ? "" : "pendente");
+    else if (!d.pago && !d.oculto) tag("não pago", "pendente");
     if (d.oculto) tag("oculto", "aviso-tag");
     else if (d.edicao) tag("editado", "editado");
 
@@ -456,6 +565,11 @@ function renderLista(lista) {
       (d.dataEstimada ? " (data da compra não informada; mês estimado pela 1ª parcela)" : ""));
     linha("Comprovante", d.arquivo || (d.texto ? "informado por mensagem de texto" : d.fatura ? "lançado a partir da fatura do cartão" : ""));
     linha("Observações", d.observacoes);
+    const ps = d._parcelas || [];
+    const recibos = ps.filter((x) => x.via).map((x) => `${d.parcelas > 1 ? `parcela ${x.n}: ` : ""}${x.via.arquivo || x.via.local} (${formatarData(x.via.data)})`);
+    if (recibos.length) linha("Pago com", [...new Set(recibos)].join(" · "));
+    const proxima = ps.find((x) => !x.pago);
+    if (proxima) linha("Próximo pagamento", `${d.parcelas > 1 ? `parcela ${proxima.n} · ` : ""}${formatarData(proxima.dataPag)} · ${moeda(proxima.valor, d.moeda)}`);
     if (d.edicao) linha("Editado", [d.edicao.por, d.edicao.em && new Date(d.edicao.em).toLocaleString("pt-BR",
       { dateStyle: "short", timeStyle: "short" })].filter(Boolean).join(" em "));
     if (podeEditar()) {
@@ -622,6 +736,26 @@ function abrirEdicao(d) {
     else el.value = v ?? "";
   });
   valoresIniciais = Object.fromEntries(CAMPOS.map((c) => [c, lerCampo(c)]));
+  // Pago / não pago de cada parcela
+  const box = $("edPagas");
+  box.innerHTML = "";
+  (d._parcelas || []).forEach((x) => {
+    const l = document.createElement("label");
+    l.className = "check";
+    l.innerHTML = '<input type="checkbox" /><span></span>';
+    l.firstChild.checked = x.pago;
+    l.firstChild.dataset.n = x.n;
+    l.firstChild.dataset.auto = x.auto ? "1" : "";
+    const quando = x.corte ? `fatura ${d.cartao}, vence ${formatarData(x.dataPag)}` : formatarData(x.dataPag);
+    l.lastChild.textContent = `${d.parcelas > 1 ? `Parcela ${x.n} · ` : "Pago · "}${quando} · ${moeda(x.valor, d.moeda)}` +
+      (x.origemPago && x.origemPago !== "data já passou" ? ` (${x.origemPago})` : "");
+    box.appendChild(l);
+  });
+  $("edPagasTodas").hidden = (d._parcelas || []).length < 3;
+  requestAnimationFrame(() => {   // mostra a partir da primeira parcela em aberto
+    const aberta = box.querySelector("input:not(:checked)");
+    if (aberta) box.scrollTop = aberta.parentElement.offsetTop - box.offsetTop - 30;
+  });
   $("edTitulo").textContent = d.local;
   $("edOcultar").textContent = d.oculto ? "Mostrar de novo" : "Ocultar lançamento";
   $("edDesfazer").hidden = !d.edicao;
@@ -655,7 +789,6 @@ function camposAlterados() {
   });
   const mesmo = {
     parcelas: (a) => (Number(a) > 1 ? Math.round(Number(a)) : 1),
-    lancado: (a) => Boolean(a),
     categoria: (a) => (CATEGORIAS.includes(a) ? a : "Outros"),
     moeda: (a) => (a || MOEDA_PRINCIPAL).toUpperCase(),
     banco_emissor: (a) => (a ? nomeBanco(a) : null),
@@ -710,17 +843,33 @@ async function gravarEdicao(edicao) {
   }
 }
 
+// Só fica guardado o que foi marcado diferente do automático (data / comprovante)
+function pagasMarcadas() {
+  const pagas = {};
+  $("edPagas").querySelectorAll("input").forEach((el) => {
+    if (el.checked !== Boolean(el.dataset.auto)) pagas[el.dataset.n] = el.checked;
+  });
+  return pagas;
+}
+function montarEdicao(oculto) {
+  const campos = camposAlterados();
+  const pagas = pagasMarcadas();
+  const tem = Object.keys(campos).length || Object.keys(pagas).length || oculto;
+  return tem ? { campos, ...(Object.keys(pagas).length ? { pagas } : {}), ...(oculto ? { oculto } : {}) } : null;
+}
 $("formEditar").addEventListener("submit", (e) => {
   e.preventDefault();
-  const campos = camposAlterados();
-  const oculto = Boolean(emEdicao.edicao && emEdicao.edicao.oculto);
-  gravarEdicao(Object.keys(campos).length || oculto ? { campos, ...(oculto ? { oculto } : {}) } : null);
+  gravarEdicao(montarEdicao(Boolean(emEdicao.edicao && emEdicao.edicao.oculto)));
 });
 $("edOcultar").addEventListener("click", () => {
-  const campos = camposAlterados();
   const oculto = !emEdicao.oculto;
   if (oculto && !confirm("Ocultar este lançamento? Ele sai dos totais, mas pode ser mostrado de novo em \"Ocultos\".")) return;
-  gravarEdicao(Object.keys(campos).length || oculto ? { campos, ...(oculto ? { oculto } : {}) } : null);
+  gravarEdicao(montarEdicao(oculto));
+});
+$("edPagasTodas").addEventListener("click", () => {
+  const caixas = [...$("edPagas").querySelectorAll("input")];
+  const marcar = caixas.some((c) => !c.checked);
+  caixas.forEach((c) => (c.checked = marcar));
 });
 $("edDesfazer").addEventListener("click", () => {
   if (confirm("Desfazer todas as edições deste lançamento e voltar aos dados originais?")) gravarEdicao(null);
@@ -740,13 +889,13 @@ $("mesProximo").addEventListener("click", () => { mesSelecionado = deslocarMes(m
 // ---------- Exportar ----------
 $("btnExportar").addEventListener("click", () => {
   const esc = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
-  const linhas = [["Data", "Local", "Descrição", "Categoria", "Valor", "Moeda", "Parcelas", "Cartão", "Pessoa", "Lançado"].join(";")];
+  const linhas = [["Data", "Local", "Descrição", "Categoria", "Valor", "Moeda", "Parcelas", "Cartão", "Pessoa", "Pago"].join(";")];
   doMes(mesSelecionado)
     .sort((a, b) => a.data.localeCompare(b.data))
     .forEach((d) => linhas.push([
       formatarData(d.data), esc(d.local), esc(d.descricao), esc(d.categoria),
       d.valor === null ? "" : d.valor.toFixed(2).replace(".", ","), d.moeda, d.parcelas,
-      esc(d.cartao), esc(d.pessoa), d.lancado ? "Sim" : "Não",
+      esc(d.cartao), esc(d.pessoa), d.pago ? "Sim" : d.parcelas > 1 ? `${d.nPagas}/${d.parcelas}` : "Não",
     ].join(";")));
   const url = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
   Object.assign(document.createElement("a"), { href: url, download: `despesas-${mesSelecionado}.csv` }).click();

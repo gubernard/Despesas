@@ -165,8 +165,8 @@ li.item summary {
 }
 li.item summary::-webkit-details-marker { display: none; }
 li.item .status { color: var(--alerta); font-weight: 700; text-align: center; }
-li.item.lancado .status { color: var(--ok); }
-li.item.lancado .desc .t { color: var(--suave); }
+li.item.pago .status { color: var(--ok); }
+li.item.pago .desc .t { color: var(--suave); }
 .tag.pendente { background: #fff1e0; color: #a35a00; }
 .tag.aviso-tag { background: #fdecec; color: var(--erro); }
 .detalhes {
@@ -234,3 +234,13 @@ dialog#dlgEditar::backdrop { background: rgba(20, 30, 45, .45); }
 .ed-botoes { display: flex; flex-wrap: wrap; gap: .5rem; margin: .9rem -1rem -1rem; padding: .75rem 1rem; position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--borda); }
 .ed-botoes button { flex: 1 1 auto; }
 @media (max-width: 560px) { .form-editar .campos { grid-template-columns: 1fr; } }
+
+/* ---------- Pago / não pago ---------- */
+.fatura li.paga span:last-child { color: var(--ok); }
+.fatura li.nao-paga span:last-child { color: var(--alerta); }
+.ed-pagas { border: 1px solid var(--borda); border-radius: 8px; margin: .8rem 0 0; padding: .4rem .7rem .7rem; }
+.ed-pagas legend { font-size: .82rem; color: #555; padding: 0 .3rem; }
+#edPagas { display: flex; flex-direction: column; gap: .35rem; max-height: 14rem; overflow: auto; margin-bottom: .5rem; }
+#edPagas label { font-size: .9rem; }
+#edPagas input { width: 1.1rem; height: 1.1rem; flex: none; }
+#edPagasTodas { padding: .3rem .7rem; font-size: .85rem; }

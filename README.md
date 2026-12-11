@@ -27,13 +27,28 @@ GitHub Pages: data/despesas.enc  →  iPhone / iPad / Mac abrem o link e digitam
 
 | Seção | Conteúdo |
 |---|---|
-| Total do mês | Soma das compras do mês, em MXN (pela `data_compra`) |
+| Compras neste mês | Soma das compras do mês, em MXN (pela `data_compra`) |
 | A pagar neste mês | Faturas dos cartões que vencem no mês (com as parcelas) + compras à vista em dinheiro, débito ou transferência |
-| Falta lançar | Compras com `"lancado": false` |
-| Mês anterior | Variação em relação ao mês anterior |
+| Falta pagar neste mês | Parcelas e compras que vencem no mês e ainda não foram pagas |
+| A pagar vs. mês anterior | Variação do "a pagar" em relação ao mês anterior (% e valor) |
 | Fluxo de pagamento | Quanto vocês pagam em cada mês, por cartão. Tocando no mês aparece cada fatura, com o corte, a data limite e as compras e parcelas que a compõem |
 | Por categoria / Por pessoa | Distribuição do mês (`categoria`, `enviado_por`) |
 | Lançamentos | Lista com busca e filtros. Toque num item para ver as parcelas, o cartão, o comprovante e as observações |
+
+### Pago / não pago
+Cada pagamento (compra à vista, parcela, fatura do cartão) tem a situação **Pago** ou **Não pago**:
+
+- Já venceu (data da parcela, ou data limite da fatura do cartão, até hoje): **pago**. Futuro: **não pago**.
+- **Comprovante enviado ao grupo** com o valor de uma parcela de contrato/financiamento/aluguel
+  (diferença até 1%, entre 20 dias antes e 10 dias depois da data da parcela) marca essa parcela
+  como paga. Com o valor total da fatura de um cartão (diferença até $1, entre o corte e 10 dias
+  depois do vencimento), marca a fatura inteira. Esse comprovante não soma de novo nos totais: aparece
+  no detalhe do lançamento, em "Pago com".
+- **À mão**: Editar → Pagamento → marque/desmarque cada parcela. Prevalece sobre o automático;
+  desmarcar uma parcela paga por comprovante desfaz a ligação (o comprovante volta a contar como gasto).
+
+Contratos com dia fixo (`cronograma_parcelas`, gravado pela tarefa quando a mensagem diz "parcela X
+de Y" e "todo dia N") usam as datas e valores de cada parcela. O campo `lancado` não é mais usado.
 
 ### Lançamentos a partir das faturas dos cartões
 Gastos que aparecem na fatura do cartão (e não chegaram como comprovante no grupo) ficam em

@@ -1,7 +1,7 @@
 // Edições feitas no dashboard. Ficam em data/ajustes.enc (criptografado com a senha da
 // casa), gravado direto no GitHub. Os arquivos do iCloud não são alterados: as edições
 // são aplicadas por cima dos dados na hora de exibir e podem ser desfeitas.
-import { criptografar, descriptografar } from "./cripto.js?v=9";
+import { criptografar, descriptografar } from "./cripto.js?v=10";
 
 const REPO = "gubernard/Despesas";
 const CAMINHO = "data/ajustes.enc";
@@ -76,7 +76,7 @@ export async function salvarEdicao(id, edicao, senha, token, estado) {
 
 // Campos que podem ser editados (nomes do arquivo de controle)
 export const CAMPOS = ["data_compra", "local_compra", "descricao_compra", "categoria", "valor_total", "moeda",
-  "parcelas", "banco_emissor", "forma_pagamento", "enviado_por", "lancado", "observacoes"];
+  "parcelas", "banco_emissor", "forma_pagamento", "enviado_por", "observacoes"];
 
 export const valorDoCampo = (c, campo) =>
   campo === "banco_emissor" ? (c.cartao && c.cartao.banco_emissor) ?? null : c[campo] ?? null;
