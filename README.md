@@ -45,6 +45,8 @@ no **cartão de crédito ou débito** já conta como **pago** (a fatura do cart�
   como paga. Com o valor total da fatura de um cartão (diferença até $1, entre o corte e 10 dias
   depois do vencimento), marca a fatura inteira. Esse comprovante não soma de novo nos totais: aparece
   no detalhe do lançamento, em "Pago com".
+- Na lista de cada mês aparecem também as **parcelas que vencem nele** (aluguel, financiamento...),
+  com o botão **Marcar como pago** / **Marcar como não pago**.
 - **À mão**: Editar → Pagamento → marque/desmarque cada parcela. Prevalece sobre o automático;
   desmarcar uma parcela paga por comprovante desfaz a ligação (o comprovante volta a contar como gasto).
 

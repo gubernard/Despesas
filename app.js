@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=11";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=11";
+import { descriptografar } from "./cripto.js?v=12";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=12";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -32,7 +32,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "11";
+const VERSAO = "12";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -525,16 +525,24 @@ function renderLista(lista) {
   const pessoa = $("filtroPessoa").value;
   const status = $("filtroStatus").value;
 
-  const itens = lista
-    .filter((d) => !busca || `${d.local} ${d.descricao} ${d.cartao} ${d.observacoes}`.toLowerCase().includes(busca))
-    .filter((d) => !cat || d.categoria === cat)
-    .filter((d) => !pessoa || d.pessoa === pessoa)
-    .filter((d) => !status || status === "oculto" || (status === "pago" ? d.pago : !d.pago))
-    .sort((a, b) => b.data.localeCompare(a.data) || b.dataMensagem.localeCompare(a.dataMensagem));
+  // Além das compras do mês, as parcelas a pagar à mão (aluguel, financiamento...) que vencem nele
+  const linhas = lista.map((d) => ({ d, x: null, data: d.data }));
+  if (status !== "oculto") {
+    despesas.filter((d) => d.aMao && d.parcelas > 1 && !lista.includes(d)).forEach((d) =>
+      (d._parcelas || []).filter((x) => x.mes === mesSelecionado).forEach((x) => linhas.push({ d, x, data: x.dataPag })));
+  }
+  const pagoDe = (l) => (l.x ? l.x.pago : l.d.pago);
+  const itens = linhas
+    .filter(({ d }) => !busca || `${d.local} ${d.descricao} ${d.cartao} ${d.observacoes}`.toLowerCase().includes(busca))
+    .filter(({ d }) => !cat || d.categoria === cat)
+    .filter(({ d }) => !pessoa || d.pessoa === pessoa)
+    .filter((l) => !status || status === "oculto" || (status === "pago" ? pagoDe(l) : !pagoDe(l)))
+    .sort((a, b) => b.data.localeCompare(a.data) || b.d.dataMensagem.localeCompare(a.d.dataMensagem));
 
   const ul = $("lista");
   ul.innerHTML = "";
-  itens.forEach((d) => {
+  itens.forEach(({ d, x }) => {
+    if (x) return ul.appendChild(linhaParcela(d, x));
     const li = document.createElement("li");
     li.className = "item" + (d.pago ? " pago" : "") + (d.oculto ? " oculto" : "");
     li.innerHTML = `
@@ -602,7 +610,60 @@ function renderLista(lista) {
     ul.appendChild(li);
   });
   $("vazio").hidden = itens.length > 0;
-  $("vazio").textContent = lista.length ? "Nenhuma despesa encontrada com esses filtros." : "Nenhuma despesa neste mês.";
+  $("vazio").textContent = linhas.length ? "Nenhuma despesa encontrada com esses filtros." : "Nenhuma despesa neste mês.";
+}
+
+// Parcela de um pagamento à mão que vence no mês (a compra/contrato é de outro mês)
+function linhaParcela(d, x) {
+  const li = document.createElement("li");
+  li.className = "item parcela-prevista" + (x.pago ? " pago" : "");
+  li.innerHTML = `
+    <details>
+      <summary>
+        <span class="status" aria-hidden="true"></span>
+        <span class="desc"><span class="t"></span><small></small></span>
+        <span class="valor"></span>
+      </summary>
+      <dl class="detalhes"></dl>
+    </details>`;
+  li.querySelector(".status").textContent = x.pago ? "✓" : "•";
+  li.querySelector(".status").title = x.pago ? "Pago" : "Não pago";
+  const nome = d.descricao && d.descricao !== d.local ? `${d.local} — ${d.descricao}` : d.local;
+  li.querySelector(".t").textContent = `${nome} · parcela ${x.n}/${d.parcelas}`;
+  const small = li.querySelector("small");
+  small.textContent = `vence ${formatarData(x.dataPag)} · ${d.categoria} · ${d.cartao} · ${d.pessoa}`;
+  const tag = (texto, extra = "") => small.insertAdjacentHTML("beforeend", `<span class="tag ${extra}">${texto}</span>`);
+  tag(x.pago ? "pago" : "não pago", x.pago ? "" : "pendente");
+  if (x.origemPago === "pelo comprovante" || x.origemPago === "marcado à mão") tag(x.origemPago);
+  li.querySelector(".valor").textContent = moeda(x.valor, d.moeda);
+
+  const dl = li.querySelector(".detalhes");
+  const linha = (rotulo, valor) => {
+    if (!valor) return;
+    const dt = document.createElement("dt");
+    const dd = document.createElement("dd");
+    dt.textContent = rotulo;
+    dd.textContent = valor;
+    dl.append(dt, dd);
+  };
+  linha("Contrato", `${d.parcelas} parcelas · total ${d.valor === null ? "—" : moeda(d.valor, d.moeda)} · ${d.nPagas}/${d.parcelas} pagas`);
+  linha("1ª parcela", formatarData(d.data));
+  if (x.via) linha("Pago com", `${x.via.arquivo || x.via.local} (${formatarData(x.via.data)})`);
+  linha("Observações", d.observacoes);
+  if (podeEditar()) {
+    const marcar = document.createElement("button");
+    marcar.type = "button";
+    marcar.className = "btn-editar";
+    marcar.textContent = x.pago ? "Marcar como não pago" : "Marcar como pago";
+    marcar.addEventListener("click", () => marcarParcela(d, x, !x.pago, marcar));
+    const editar = document.createElement("button");
+    editar.type = "button";
+    editar.className = "secundario btn-editar";
+    editar.textContent = "Editar";
+    editar.addEventListener("click", () => abrirEdicao(d));
+    li.querySelector("details").append(marcar, editar);
+  }
+  return li;
 }
 
 function preencherFiltros() {
@@ -861,6 +922,33 @@ async function gravarEdicao(edicao) {
     erro.hidden = false;
   } finally {
     botoes.forEach((b) => (b.disabled = false));
+  }
+}
+
+// Botão "Marcar como pago" da lista: grava só a situação dessa parcela
+async function marcarParcela(d, x, pago, botao) {
+  if (!localStorage.getItem(CHAVE_TOKEN)) return abrirEdicao(d);  // pede a chave no diálogo
+  const pagas = { ...(d.edicao?.pagas || {}) };
+  if (pago === x.auto) delete pagas[x.n]; else pagas[x.n] = pago;
+  const base = d.edicao ? { ...d.edicao } : { campos: {} };
+  delete base.em; delete base.por;
+  if (Object.keys(pagas).length) base.pagas = pagas; else delete base.pagas;
+  const vazia = !Object.keys(base.campos || {}).length && !base.pagas && !base.oculto;
+  const edicao = vazia ? null : { ...base, em: new Date().toISOString(), por: localStorage.getItem(CHAVE_PESSOA) || "" };
+  botao.disabled = true;
+  botao.textContent = "Salvando...";
+  try {
+    const token = localStorage.getItem(CHAVE_TOKEN);
+    if (!estadoAjustes.sha) estadoAjustes = await lerAjustes(senhaAtual, token);
+    estadoAjustes = await salvarEdicao(d.id, edicao, senhaAtual, token, estadoAjustes);
+    const mes = mesSelecionado;
+    montar();
+    mesSelecionado = mes;
+    render();
+  } catch (err) {
+    alert("Não foi possível salvar: " + err.message);
+    botao.disabled = false;
+    botao.textContent = pago ? "Marcar como pago" : "Marcar como não pago";
   }
 }
 

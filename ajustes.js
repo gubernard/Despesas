@@ -1,7 +1,7 @@
 // Edições feitas no dashboard. Ficam em data/ajustes.enc (criptografado com a senha da
 // casa), gravado direto no GitHub. Os arquivos do iCloud não são alterados: as edições
 // são aplicadas por cima dos dados na hora de exibir e podem ser desfeitas.
-import { criptografar, descriptografar } from "./cripto.js?v=11";
+import { criptografar, descriptografar } from "./cripto.js?v=12";
 
 const REPO = "gubernard/Despesas";
 const CAMINHO = "data/ajustes.enc";

@@ -86,7 +86,7 @@ li.item {
   padding: .6rem .25rem; border-bottom: 1px solid var(--borda);
 }
 li.item:last-child { border-bottom: 0; }
-li.item.pago .desc { text-decoration: line-through; color: var(--suave); }
+li.item.parcela-prevista { background: #fbfcfe; }
 .desc small { display: block; color: var(--suave); font-size: .8rem; }
 .valor { font-weight: 600; white-space: nowrap; }
 .botoes button { background: none; color: var(--suave); padding: .25rem .4rem; font-size: 1rem; }
@@ -166,7 +166,6 @@ li.item summary {
 li.item summary::-webkit-details-marker { display: none; }
 li.item .status { color: var(--alerta); font-weight: 700; text-align: center; }
 li.item.pago .status { color: var(--ok); }
-li.item.pago .desc .t { color: var(--suave); }
 .tag.pendente { background: #fff1e0; color: #a35a00; }
 .tag.aviso-tag { background: #fdecec; color: var(--erro); }
 .detalhes {
