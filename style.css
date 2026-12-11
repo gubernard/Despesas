@@ -208,3 +208,29 @@ details.fluxo-mes[open] { background: #f7f9fb; }
 }
 
 .diferenca { display: block; margin-top: .1rem; font-weight: 600; font-size: .95rem; font-variant-numeric: tabular-nums; }
+
+/* ---------- Edição de lançamentos ---------- */
+.btn-editar { margin: .25rem 0 .5rem 1.6rem; padding: .35rem .8rem; font-size: .85rem; }
+.tag.editado { background: #e8eef9; color: var(--primaria); }
+.item.oculto .desc, .item.oculto .valor { opacity: .55; text-decoration: line-through; }
+dialog#dlgEditar {
+  border: 0; border-radius: 12px; padding: 0; width: min(560px, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 2rem); overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.25);
+}
+dialog#dlgEditar::backdrop { background: rgba(20, 30, 45, .45); }
+.form-editar { display: block; padding: 1rem; }
+.form-editar h2 { margin-bottom: .2rem; }
+.form-editar .campos { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: .6rem; }
+.form-editar label { display: flex; flex-direction: column; gap: .2rem; font-size: .82rem; color: #555; }
+.form-editar label.check { flex-direction: row; color: inherit; font-size: .9rem; }
+.form-editar .largo { grid-column: 1 / -1; }
+.form-editar input[type=password], .form-editar textarea {
+  font: inherit; padding: .5rem .6rem; border: 1px solid var(--borda); border-radius: 6px; width: 100%; resize: vertical;
+}
+.form-editar input, .form-editar select, .form-editar textarea { font-size: 1rem; } /* evita zoom no iPhone */
+.ed-config { margin-top: .8rem; border-top: 1px solid var(--borda); padding-top: .6rem; }
+.ed-config summary { cursor: pointer; font-size: .9rem; color: var(--primaria); }
+.ed-config label { margin: .5rem 0; }
+.ed-botoes { display: flex; flex-wrap: wrap; gap: .5rem; margin: .9rem -1rem -1rem; padding: .75rem 1rem; position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--borda); }
+.ed-botoes button { flex: 1 1 auto; }
+@media (max-width: 560px) { .form-editar .campos { grid-template-columns: 1fr; } }

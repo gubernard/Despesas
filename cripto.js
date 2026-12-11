@@ -27,3 +27,19 @@ export async function descriptografar(bytes, senha) {
     throw new Error("senha incorreta");
   }
 }
+
+// Gera o mesmo formato do openssl (para os ajustes feitos no próprio dashboard)
+export async function criptografar(obj, senha) {
+  const sal = crypto.getRandomValues(new Uint8Array(8));
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(senha), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: sal, iterations: ITERACOES }, base, 48 * 8));
+  const chave = await crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-CBC", false, ["encrypt"]);
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-CBC", iv: bits.slice(32, 48) }, chave, new TextEncoder().encode(JSON.stringify(obj))));
+  const saida = new Uint8Array(16 + cifrado.length);
+  saida.set(new TextEncoder().encode("Salted__"), 0);
+  saida.set(sal, 8);
+  saida.set(cifrado, 16);
+  return saida;
+}

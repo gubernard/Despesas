@@ -1,8 +1,9 @@
-// Dashboard de despesas da casa (somente leitura).
+// Dashboard de despesas da casa.
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
 import { descriptografar } from "./cripto.js";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -31,7 +32,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "7";
+const VERSAO = "8";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -40,7 +41,10 @@ function moeda(v, cod = MOEDA_PRINCIPAL) {
   return fmt[cod].format(v);
 }
 
-let despesas = [];          // lista normalizada
+let despesas = [];          // lista normalizada (sem os ocultos)
+let todas = [];             // inclusive os lançamentos ocultados
+let brutos = [];            // comprovantes como vieram do arquivo
+let estadoAjustes = { ajustes: vazio(), sha: null };
 let mesSelecionado = chaveMes(new Date());
 let origem = null;          // "nuvem" | "arquivo" | "exemplo"
 let senhaAtual = null;
@@ -65,7 +69,9 @@ function formatarData(iso) {
 }
 
 // ---------- Normalização do arquivo de controle ----------
-function normalizar(c, i) {
+const idDe = (c, i) => c.guid_anexo || c.guid_mensagem || c.id_fatura || `item-${i}`;
+
+function normalizar(c, i, edicao) {
   const dataMsg = String(c.data_mensagem || "").slice(0, 10);
   // Compra parcelada vista só na fatura (data da compra desconhecida): a parcela N está
   // na fatura com corte "fatura_corte"; a 1ª parcela ficou N-1 faturas antes.
@@ -86,7 +92,10 @@ function normalizar(c, i) {
   if (valorEstimado) valor = Math.round(valorParcela * parcelas * 100) / 100;
   const banco = c.cartao && c.cartao.banco_emissor;
   return {
-    id: c.guid_anexo || c.guid_mensagem || c.id_fatura || `item-${i}`,
+    id: idDe(c, i),
+    bruto: c,
+    edicao: edicao || null,
+    oculto: Boolean(edicao && edicao.oculto),
     data,
     dataEstimada: data !== c.data_compra,
     valorEstimado,
@@ -132,7 +141,8 @@ function semRepetidos(lista) {
 function carregarDados(json) {
   const lista = Array.isArray(json) ? json : json && json.comprovantes;
   if (!Array.isArray(lista)) throw new Error("o arquivo não tem a lista \"comprovantes\"");
-  despesas = semRepetidos(lista.map(normalizar).filter((d) => d.data));
+  brutos = lista;
+  montar();
   // Abre no mês atual; se ele estiver vazio, no mês mais recente com dados
   const atual = chaveMes(new Date());
   if (!despesas.some((d) => d.data.startsWith(atual)) && despesas.length) {
@@ -143,6 +153,16 @@ function carregarDados(json) {
   preencherFiltros();
   mostrarPainel();
   render();
+}
+
+// Aplica as edições feitas no dashboard por cima dos dados originais
+function montar() {
+  const edicoes = podeEditar() ? estadoAjustes.ajustes.edicoes || {} : {};
+  todas = semRepetidos(brutos.map((c, i) => {
+    const e = edicoes[idDe(c, i)];
+    return normalizar(aplicar(c, e), i, e);
+  }).filter((d) => d.data));
+  despesas = todas.filter((d) => !d.oculto);
 }
 
 // ---------- Cálculos ----------
@@ -372,6 +392,7 @@ function renderFluxo(meses) {
 }
 
 function renderLista(lista) {
+  if ($("filtroStatus").value === "oculto") lista = todas.filter((d) => d.oculto && d.data.startsWith(mesSelecionado));
   const busca = $("busca").value.trim().toLowerCase();
   const cat = $("filtroCategoria").value;
   const pessoa = $("filtroPessoa").value;
@@ -381,14 +402,14 @@ function renderLista(lista) {
     .filter((d) => !busca || `${d.local} ${d.descricao} ${d.cartao} ${d.observacoes}`.toLowerCase().includes(busca))
     .filter((d) => !cat || d.categoria === cat)
     .filter((d) => !pessoa || d.pessoa === pessoa)
-    .filter((d) => !status || (status === "lancado" ? d.lancado : !d.lancado))
+    .filter((d) => !status || status === "oculto" || (status === "lancado" ? d.lancado : !d.lancado))
     .sort((a, b) => b.data.localeCompare(a.data) || b.dataMensagem.localeCompare(a.dataMensagem));
 
   const ul = $("lista");
   ul.innerHTML = "";
   itens.forEach((d) => {
     const li = document.createElement("li");
-    li.className = "item" + (d.lancado ? " lancado" : "");
+    li.className = "item" + (d.lancado ? " lancado" : "") + (d.oculto ? " oculto" : "");
     li.innerHTML = `
       <details>
         <summary>
@@ -413,6 +434,8 @@ function renderLista(lista) {
     if (d.valorEstimado) tag("valor estimado", "aviso-tag");
     if (d.valor !== null && d.valor < 0) tag("devolução");
     if (!d.lancado) tag("falta lançar", "pendente");
+    if (d.oculto) tag("oculto", "aviso-tag");
+    else if (d.edicao) tag("editado", "editado");
 
     li.querySelector(".valor").textContent = d.valor === null ? "—" : moeda(d.valor, d.moeda);
 
@@ -433,6 +456,16 @@ function renderLista(lista) {
       (d.dataEstimada ? " (data da compra não informada; mês estimado pela 1ª parcela)" : ""));
     linha("Comprovante", d.arquivo || (d.texto ? "informado por mensagem de texto" : d.fatura ? "lançado a partir da fatura do cartão" : ""));
     linha("Observações", d.observacoes);
+    if (d.edicao) linha("Editado", [d.edicao.por, d.edicao.em && new Date(d.edicao.em).toLocaleString("pt-BR",
+      { dateStyle: "short", timeStyle: "short" })].filter(Boolean).join(" em "));
+    if (podeEditar()) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "secundario btn-editar";
+      b.textContent = "Editar";
+      b.addEventListener("click", () => abrirEdicao(d));
+      li.querySelector("details").appendChild(b);
+    }
     ul.appendChild(li);
   });
   $("vazio").hidden = itens.length > 0;
@@ -475,6 +508,14 @@ async function abrirDaNuvem(senha) {
   const json = await descriptografar(new Uint8Array(await resp.arrayBuffer()), senha);
   senhaAtual = senha;
   origem = "nuvem";
+  avisoAjustes = "";
+  try {
+    estadoAjustes = await lerAjustes(senha, localStorage.getItem(CHAVE_TOKEN));
+  } catch (err) {
+    // Chave do GitHub com problema: mostra as edições publicadas no site, sem poder salvar
+    avisoAjustes = ` · Edições: ${err.message}`;
+    try { estadoAjustes = await lerAjustes(senha, null); } catch (_) { estadoAjustes = { ajustes: vazio(), sha: null }; }
+  }
   ultimaCarga = Date.now();
   carregarDados(json);
 
@@ -483,7 +524,7 @@ async function abrirDaNuvem(senha) {
     const r = await fetch(`${ARQUIVO_DATA}?t=${Date.now()}`, { cache: "no-store" });
     if (r.ok) quando = (await r.text()).trim();
   } catch (_) { /* sem data: tudo bem */ }
-  $("origem").textContent = quando ? `Atualizado pelo Mac em ${quando}` : "Dados publicados pelo Mac";
+  $("origem").textContent = (quando ? `Atualizado pelo Mac em ${quando}` : "Dados publicados pelo Mac") + avisoAjustes;
 }
 
 async function abrirArquivo(e) {
@@ -530,6 +571,9 @@ $("btnSair").addEventListener("click", () => {
   localStorage.removeItem(CHAVE_SENHA);
   senhaAtual = null;
   despesas = [];
+  todas = [];
+  brutos = [];
+  estadoAjustes = { ajustes: vazio(), sha: null };
   origem = null;
   mostrarSenha();
 });
@@ -549,6 +593,143 @@ $("btnAtualizar").addEventListener("click", atualizar);
 // Ao voltar para o app (iPhone/iPad), busca a versão mais nova se passou 5 min
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - ultimaCarga > 5 * 60 * 1000) atualizar();
+});
+
+// ---------- Edição de lançamentos ----------
+// As edições ficam em data/ajustes.enc (criptografado). Para gravar, cada aparelho precisa,
+// uma vez, de uma chave do GitHub com permissão de escrita só no repositório Despesas.
+let avisoAjustes = "";
+let emEdicao = null;
+let valoresIniciais = {};
+const podeEditar = () => origem === "nuvem" && Boolean(senhaAtual);
+
+function abrirEdicao(d) {
+  emEdicao = d;
+  const f = $("formEditar");
+  const original = d.bruto;
+  const atual = aplicar(original, d.edicao);
+  $("edCategoria").length = 0;
+  CATEGORIAS.forEach((c) => $("edCategoria").add(new Option(c, c)));
+  CAMPOS.forEach((campo) => {
+    const el = f.elements[campo];
+    const v = valorDoCampo(atual, campo);
+    if (el.type === "checkbox") el.checked = Boolean(v);
+    else if (campo === "categoria") el.value = CATEGORIAS.includes(v) ? v : "Outros";
+    else if (campo === "valor_total") el.value = v === null || v === "" ? (d.valor ?? "") : v;
+    else if (campo === "parcelas") el.value = Number(v) > 1 ? Math.round(Number(v)) : 1;
+    else if (campo === "banco_emissor") el.value = v ? nomeBanco(v) : "";
+    else if (campo === "moeda") el.value = (v || MOEDA_PRINCIPAL).toUpperCase();
+    else el.value = v ?? "";
+  });
+  valoresIniciais = Object.fromEntries(CAMPOS.map((c) => [c, lerCampo(c)]));
+  $("edTitulo").textContent = d.local;
+  $("edOcultar").textContent = d.oculto ? "Mostrar de novo" : "Ocultar lançamento";
+  $("edDesfazer").hidden = !d.edicao;
+  $("edErro").hidden = true;
+  const token = localStorage.getItem(CHAVE_TOKEN);
+  $("edToken").value = "";
+  $("edToken").placeholder = token ? "chave salva neste aparelho (deixe em branco)" : "github_pat_...";
+  $("edPessoa").value = localStorage.getItem(CHAVE_PESSOA) || "";
+  $("edConfig").open = !token || !localStorage.getItem(CHAVE_PESSOA);
+  $("dlgEditar").showModal();
+  document.activeElement?.blur(); // no iPhone, não abre o teclado sozinho
+}
+
+function lerCampo(campo) {
+  const el = $("formEditar").elements[campo];
+  if (el.type === "checkbox") return el.checked;
+  if (campo === "valor_total") return el.value === "" ? null : Math.round(parseFloat(el.value) * 100) / 100;
+  if (campo === "parcelas") return Math.max(1, Math.round(Number(el.value) || 1));
+  if (campo === "moeda") return el.value.trim().toUpperCase() || MOEDA_PRINCIPAL;
+  return el.value.trim() || null;
+}
+
+// Guarda as edições anteriores mais os campos mexidos agora; o que voltou a ficar
+// igual ao arquivo original deixa de ser edição
+function camposAlterados() {
+  const original = emEdicao.bruto;
+  const campos = { ...(emEdicao.edicao?.campos || {}) };
+  CAMPOS.forEach((campo) => {
+    const v = lerCampo(campo);
+    if (v !== valoresIniciais[campo]) campos[campo] = v;
+  });
+  const mesmo = {
+    parcelas: (a) => (Number(a) > 1 ? Math.round(Number(a)) : 1),
+    lancado: (a) => Boolean(a),
+    categoria: (a) => (CATEGORIAS.includes(a) ? a : "Outros"),
+    moeda: (a) => (a || MOEDA_PRINCIPAL).toUpperCase(),
+    banco_emissor: (a) => (a ? nomeBanco(a) : null),
+    valor_total: (a) => (a === null || a === undefined || a === "" ? null : Number(a)),
+  };
+  CAMPOS.forEach((campo) => {
+    if (!(campo in campos)) return;
+    const norm = mesmo[campo] || ((a) => a ?? null);
+    if (norm(valorDoCampo(original, campo)) === norm(campos[campo])) delete campos[campo];
+  });
+  // Mudou valor ou nº de parcelas: a parcela exata da fatura deixa de valer
+  delete campos.valor_parcela;
+  if (("valor_total" in campos || "parcelas" in campos) && original.valor_parcela) campos.valor_parcela = null;
+  return campos;
+}
+
+async function gravarEdicao(edicao) {
+  const erro = $("edErro");
+  erro.hidden = true;
+  const novoToken = $("edToken").value.trim();
+  if (novoToken) localStorage.setItem(CHAVE_TOKEN, novoToken);
+  if ($("edPessoa").value) localStorage.setItem(CHAVE_PESSOA, $("edPessoa").value);
+  const token = localStorage.getItem(CHAVE_TOKEN);
+  if (!token) {
+    $("edConfig").open = true;
+    erro.textContent = "Para salvar, informe a chave do GitHub deste aparelho (só na primeira vez).";
+    erro.hidden = false;
+    return;
+  }
+  if (edicao) edicao = { ...edicao, em: new Date().toISOString(), por: localStorage.getItem(CHAVE_PESSOA) || "" };
+  const botoes = $("dlgEditar").querySelectorAll("button");
+  botoes.forEach((b) => (b.disabled = true));
+  try {
+    // Com chave nova (ou depois de erro), relê para ter a versão atual do arquivo
+    if (novoToken || !estadoAjustes.sha) {
+      const lido = await lerAjustes(senhaAtual, token);
+      estadoAjustes = lido;
+    }
+    estadoAjustes = await salvarEdicao(emEdicao.id, edicao, senhaAtual, token, estadoAjustes);
+    avisoAjustes = "";
+    const mes = mesSelecionado;
+    montar();
+    mesSelecionado = mes;
+    preencherFiltros();
+    render();
+    $("dlgEditar").close();
+  } catch (err) {
+    erro.textContent = "Não foi possível salvar: " + err.message;
+    erro.hidden = false;
+  } finally {
+    botoes.forEach((b) => (b.disabled = false));
+  }
+}
+
+$("formEditar").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const campos = camposAlterados();
+  const oculto = Boolean(emEdicao.edicao && emEdicao.edicao.oculto);
+  gravarEdicao(Object.keys(campos).length || oculto ? { campos, ...(oculto ? { oculto } : {}) } : null);
+});
+$("edOcultar").addEventListener("click", () => {
+  const campos = camposAlterados();
+  const oculto = !emEdicao.oculto;
+  if (oculto && !confirm("Ocultar este lançamento? Ele sai dos totais, mas pode ser mostrado de novo em \"Ocultos\".")) return;
+  gravarEdicao(Object.keys(campos).length || oculto ? { campos, ...(oculto ? { oculto } : {}) } : null);
+});
+$("edDesfazer").addEventListener("click", () => {
+  if (confirm("Desfazer todas as edições deste lançamento e voltar aos dados originais?")) gravarEdicao(null);
+});
+$("edCancelar").addEventListener("click", () => $("dlgEditar").close());
+$("edEsquecer").addEventListener("click", () => {
+  localStorage.removeItem(CHAVE_TOKEN);
+  $("edToken").placeholder = "github_pat_...";
+  alert("Chave do GitHub removida deste aparelho.");
 });
 
 // ---------- Navegação e filtros ----------

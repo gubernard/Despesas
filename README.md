@@ -112,14 +112,35 @@ Abra o link do GitHub Pages no Safari → Compartilhar → **Adicionar à Tela d
 dashboard abre como um app. Ele busca os dados novos ao ser aberto e quando você volta a ele
 (depois de 5 minutos).
 
+### 4. Editar lançamentos (opcional, uma vez por aparelho)
+Na lista de lançamentos, abra um item e toque em **Editar**: dá para corrigir data, local,
+descrição, categoria, valor, moeda, parcelas, forma de pagamento, banco do cartão, pessoa,
+"já lançado" e observações, ou **ocultar** o lançamento (sai dos totais; aparece no filtro
+"Ocultos" para mostrar de novo). **Desfazer edições** volta aos dados originais.
+
+As edições não mexem nos arquivos do iCloud (a tarefa agendada continua dona deles): ficam em
+`data/ajustes.enc`, criptografado com a mesma senha da casa, e são aplicadas por cima dos dados.
+Para gravar, cada aparelho precisa de uma chave do GitHub, digitada só no próprio aparelho:
+
+1. github.com → Settings → Developer settings → Personal access tokens → **Fine-grained tokens**
+   → Generate new token.
+2. Repository access: **Only select repositories** → `Despesas`.
+3. Permissions → Repository permissions → **Contents: Read and write** (nada mais).
+4. No dashboard: Editar → **Configuração deste aparelho** → cole a chave e escolha quem está
+   editando (Gustavo/Gabriela). Fica guardada só naquele aparelho; "Esquecer chave" remove.
+
+Sem a chave, o aparelho vê as edições já feitas, mas não salva novas.
+
 ## Arquivos
 
 ```
 index.html, app.js, style.css   dashboard (HTML/JS puro, sem build)
 cripto.js                       abre o data/despesas.enc com a senha (WebCrypto)
+ajustes.js                      edições feitas no dashboard (data/ajustes.enc, via API do GitHub)
 manifest.webmanifest, icone.png "Adicionar à Tela de Início"
 data/despesas.enc               dados criptografados (gerado pelo Mac, não editar)
 data/atualizado.txt             hora da última publicação
+data/ajustes.enc                edições feitas no dashboard (criptografado)
 exemplo/controle_exemplo.json   dados fictícios (?exemplo)
 sync/sincronizar.sh             valida → criptografa → confere → commit/push
 sync/instalar.sh                senha nas Chaves + agente do launchd

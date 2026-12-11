@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icone.png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <title>Despesas de Casa</title>
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <header>
@@ -108,6 +108,7 @@
             <option value="">Lançados e não</option>
             <option value="pendente">Falta lançar</option>
             <option value="lancado">Já lançados</option>
+            <option value="oculto">Ocultos</option>
           </select>
         </div>
       </div>
@@ -123,6 +124,58 @@
     </section>
   </main>
 
-  <script type="module" src="app.js?v=7"></script>
+  <!-- Edição de um lançamento (grava em data/ajustes.enc; o arquivo do iCloud não muda) -->
+  <dialog id="dlgEditar">
+    <form id="formEditar" class="form-editar">
+      <h2>Editar lançamento</h2>
+      <p id="edTitulo" class="sub"></p>
+      <div class="campos">
+        <label>Data da compra <input type="date" name="data_compra" /></label>
+        <label>Categoria <select name="categoria" id="edCategoria"></select></label>
+        <label class="largo">Local <input type="text" name="local_compra" /></label>
+        <label class="largo">Descrição <input type="text" name="descricao_compra" /></label>
+        <label>Valor total <input type="number" name="valor_total" step="0.01" inputmode="decimal" /></label>
+        <label>Moeda <input type="text" name="moeda" maxlength="3" autocapitalize="characters" /></label>
+        <label>Parcelas <input type="number" name="parcelas" min="1" max="60" step="1" inputmode="numeric" /></label>
+        <label>Forma de pagamento
+          <select name="forma_pagamento">
+            <option value="">—</option>
+            <option value="credito">Crédito</option>
+            <option value="debito">Débito</option>
+            <option value="dinheiro">Dinheiro</option>
+            <option value="transferencia">Transferência</option>
+            <option value="outro">Outro</option>
+          </select>
+        </label>
+        <label>Banco do cartão <input type="text" name="banco_emissor" list="edBancos" placeholder="BBVA, Banamex..." /></label>
+        <label>Pessoa <input type="text" name="enviado_por" list="edPessoas" /></label>
+        <label class="largo">Observações <textarea name="observacoes" rows="2"></textarea></label>
+        <label class="check largo"><input type="checkbox" name="lancado" /> Já lançado</label>
+      </div>
+      <datalist id="edBancos"><option value="BBVA"></option><option value="Banamex"></option><option value="Mercado Pago"></option></datalist>
+      <datalist id="edPessoas"><option value="Gustavo"></option><option value="Gabriela"></option></datalist>
+
+      <details id="edConfig" class="ed-config">
+        <summary>Configuração deste aparelho</summary>
+        <p class="sub">Para salvar edições, cada aparelho precisa (uma vez só) de uma chave do GitHub
+          com permissão de escrita apenas no repositório Despesas. Digite-a aqui, nunca a envie por mensagem.</p>
+        <label>Chave do GitHub <input type="password" id="edToken" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        <label>Quem está editando
+          <select id="edPessoa"><option value="">—</option><option>Gustavo</option><option>Gabriela</option></select>
+        </label>
+        <button type="button" id="edEsquecer" class="secundario">Esquecer chave neste aparelho</button>
+      </details>
+
+      <p id="edErro" class="erro" role="alert" hidden></p>
+      <div class="ed-botoes">
+        <button type="submit">Salvar</button>
+        <button type="button" id="edCancelar" class="secundario">Cancelar</button>
+        <button type="button" id="edOcultar" class="secundario">Ocultar lançamento</button>
+        <button type="button" id="edDesfazer" class="secundario">Desfazer edições</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>
