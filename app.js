@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js";
+import { descriptografar } from "./cripto.js?v=9";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=9";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -32,7 +32,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "8";
+const VERSAO = "9";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};

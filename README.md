@@ -151,5 +151,5 @@ iterações, mude também em `cripto.js`.
 
 ## Publicar mudanças no dashboard
 Ao alterar `app.js`, `style.css` ou `index.html`, aumente o número da versão em três lugares:
-`VERSAO` no `app.js`, o arquivo `versao.txt` e os `?v=` do `index.html`. Os aparelhos com a
+`VERSAO` no `app.js`, o arquivo `versao.txt` e os `?v=` do `index.html` e dos `import` (app.js e ajustes.js). Os aparelhos com a
 versão antiga percebem a diferença ao abrir o dashboard e recarregam sozinhos.

@@ -1,7 +1,7 @@
 // Edições feitas no dashboard. Ficam em data/ajustes.enc (criptografado com a senha da
 // casa), gravado direto no GitHub. Os arquivos do iCloud não são alterados: as edições
 // são aplicadas por cima dos dados na hora de exibir e podem ser desfeitas.
-import { criptografar, descriptografar } from "./cripto.js";
+import { criptografar, descriptografar } from "./cripto.js?v=9";
 
 const REPO = "gubernard/Despesas";
 const CAMINHO = "data/ajustes.enc";
@@ -31,9 +31,12 @@ export async function lerAjustes(senha, token) {
     const r = await fetch(`${API}?ref=${RAMO}&t=${Date.now()}`, { headers: cabecalhos(token), cache: "no-store" });
     if (r.status === 401 || r.status === 403) throw new Error("token do GitHub inválido ou sem permissão");
     if (r.ok) {
-      const j = await r.json();
-      sha = j.sha;
-      bytes = deBase64(j.content);
+      // O "content" desta resposta pode vir convertido como se fosse texto (o GitHub
+      // "corrige" a codificação de arquivos pequenos); os bytes exatos vêm do blob.
+      sha = (await r.json()).sha;
+      const rb = await fetch(`https://api.github.com/repos/${REPO}/git/blobs/${sha}`, { headers: cabecalhos(token), cache: "no-store" });
+      if (!rb.ok) throw new Error(`GitHub respondeu ${rb.status}`);
+      bytes = deBase64((await rb.json()).content);
     } else if (r.status !== 404) throw new Error(`GitHub respondeu ${r.status}`);
   } else {
     const r = await fetch(`${CAMINHO}?t=${Date.now()}`, { cache: "no-store" });
