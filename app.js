@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=12";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=12";
+import { descriptografar } from "./cripto.js?v=13";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=13";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -32,19 +32,28 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "12";
+const VERSAO = "13";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
 function moeda(v, cod = MOEDA_PRINCIPAL) {
-  fmt[cod] ||= new Intl.NumberFormat("es-MX", { style: "currency", currency: cod });
-  return fmt[cod].format(v);
+  if (!fmt[cod]) {
+    try {
+      fmt[cod] = new Intl.NumberFormat("es-MX", { style: "currency", currency: cod });
+    } catch (_) {  // código de moeda inválido no arquivo (ex. "PESOS"): mostra o número e o texto
+      const n = new Intl.NumberFormat("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      fmt[cod] = { format: (x) => `${n.format(x)} ${cod}` };
+    }
+  }
+  return fmt[cod].format(Number(v) || 0);
 }
 
 let despesas = [];          // lista normalizada (sem os ocultos)
 let todas = [];             // inclusive os lançamentos ocultados
 let brutos = [];            // comprovantes como vieram do arquivo
 let estadoAjustes = { ajustes: vazio(), sha: null };
+let ignorados = [];         // lançamentos que não puderam ser lidos
+const MAX_PARCELAS = 600;   // 50 anos: acima disso é erro de digitação no arquivo
 let mesSelecionado = chaveMes(new Date());
 let origem = null;          // "nuvem" | "arquivo" | "exemplo"
 let senhaAtual = null;
@@ -64,6 +73,7 @@ function nomeMes(chave) {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 function formatarData(iso) {
+  if (typeof iso !== "string" || !iso.includes("-")) return "—";
   const [a, m, d] = iso.split("-");
   return `${d}/${m}/${a}`;
 }
@@ -86,11 +96,11 @@ function normalizar(c, i, edicao) {
   }
   // Contratos e financiamentos com dia fixo: a tarefa grava as datas e valores de cada parcela
   const cron = (Array.isArray(c.cronograma_parcelas) ? c.cronograma_parcelas : [])
-    .filter((p) => p && /^\d{4}-\d{2}-\d{2}$/.test(p.data || "") && Number(p.parcela) >= 1);
+    .filter((p) => p && /^\d{4}-\d{2}-\d{2}$/.test(p.data || "") && Number(p.parcela) >= 1 && Number(p.parcela) <= MAX_PARCELAS);
   const cronograma = cron.length ? Object.fromEntries(cron.map((p) =>
     [Math.round(Number(p.parcela)), { data: p.data, valor: Number(p.valor) > 0 ? Number(p.valor) : null }])) : null;
   const maiorCron = cron.length ? Math.max(...cron.map((p) => Math.round(Number(p.parcela)))) : 1;
-  const parcelas = Math.max(Number(c.parcelas) > 1 ? Math.round(Number(c.parcelas)) : 1, maiorCron);
+  const parcelas = Math.min(MAX_PARCELAS, Math.max(Number(c.parcelas) > 1 ? Math.round(Number(c.parcelas)) : 1, maiorCron));
   // Valor exato da parcela cobrada pelo banco (ele arredonda e ajusta a última)
   const valorParcela = Number(c.valor_parcela) > 0 ? Number(c.valor_parcela) : null;
   let valor = typeof c.valor_total === "number" ? c.valor_total : parseFloat(c.valor_total);
@@ -164,12 +174,23 @@ function carregarDados(json) {
 // Aplica as edições feitas no dashboard por cima dos dados originais
 function montar() {
   const edicoes = podeEditar() ? estadoAjustes.ajustes.edicoes || {} : {};
+  ignorados = [];
   todas = semRepetidos(brutos.map((c, i) => {
-    const e = edicoes[idDe(c, i)];
-    return normalizar(aplicar(c, e), i, e);
-  }).filter((d) => d.data));
+    try {
+      if (!c || typeof c !== "object") return null;
+      const e = edicoes[idDe(c, i)];
+      return normalizar(aplicar(c, e), i, e);
+    } catch (err) {  // um lançamento com dado estranho não derruba o painel
+      ignorados.push(`${(c && c.local_compra) || `item ${i + 1}`} (${err.message})`);
+      return null;
+    }
+  }).filter((d) => d && d.data));
   const visiveis = todas.filter((d) => !d.oculto);
-  calcularPagamentos(visiveis);
+  try {
+    calcularPagamentos(visiveis);
+  } catch (err) {
+    mostrarErro("Pago / não pago: " + err.message, err);
+  }
   // Comprovantes que pagaram uma parcela ou uma fatura já estão contados nela
   despesas = visiveis.filter((d) => !d.pagaParcela && !d.pagaFatura);
 }
@@ -390,13 +411,23 @@ function render() {
   const semValor = lista.filter((d) => d.valor === null).length;
   const avisos = Object.entries(outras).map(([m, v]) => moeda(v, m));
   if (semValor) avisos.push(`${semValor} compra(s) sem valor`);
+  if (ignorados.length) avisos.push(`${ignorados.length} lançamento(s) com dados que não deu para ler: ${ignorados.join("; ")}`);
   $("avisoMoedas").hidden = !avisos.length;
   $("avisoMoedas").textContent = avisos.length ? `Fora dos totais: ${avisos.join(" · ")}.` : "";
 
-  renderBarras($("categorias"), agrupar(emMxn, "categoria"), total);
-  renderBarras($("pessoas"), agrupar(emMxn, "pessoa"), total);
-  renderLista(lista);
-  renderFluxo(fluxo);
+  // Cada parte é desenhada à parte: um erro numa não deixa o painel em branco
+  const parte = (nome, fn) => {
+    try { fn(); } catch (err) { mostrarErro(`${nome}: ${err.message}`, err); }
+  };
+  parte("Por categoria", () => renderBarras($("categorias"), agrupar(emMxn, "categoria"), total));
+  parte("Por pessoa", () => renderBarras($("pessoas"), agrupar(emMxn, "pessoa"), total));
+  parte("Lançamentos", () => renderLista(lista));
+  parte("Fluxo", () => renderFluxo(fluxo));
+}
+
+function mostrarErro(texto, err) {
+  console.error(err || texto);
+  if (window.__mostrarErro) window.__mostrarErro(texto + (err && err.stack ? "\n" + String(err.stack).split("\n").slice(0, 3).join("\n") : ""));
 }
 
 function agrupar(lista, campo) {
@@ -1031,6 +1062,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---------- Inicialização ----------
+window.__despesasCarregou = true;
 verificarVersao();
 (async function iniciar() {
   if (new URLSearchParams(location.search).has("exemplo")) {

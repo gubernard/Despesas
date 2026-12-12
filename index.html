@@ -11,7 +11,36 @@
   <link rel="apple-touch-icon" href="icone.png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <title>Despesas de Casa</title>
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="stylesheet" href="style.css?v=13" />
+  <script>
+    // Se algo der errado no carregamento, mostra o erro na tela em vez de deixar em branco
+    (function () {
+      function mostrar(texto) {
+        var caixa = document.getElementById("erroGeral");
+        if (!caixa) {
+          caixa = document.createElement("div");
+          caixa.id = "erroGeral";
+          caixa.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;background:#fdecec;color:#8a1f1f;" +
+            "border:1px solid #d64545;border-radius:8px;padding:10px 12px;font:13px/1.4 -apple-system,sans-serif;white-space:pre-wrap;max-height:40vh;overflow:auto";
+          (document.body || document.documentElement).appendChild(caixa);
+        }
+        caixa.textContent = "Erro no dashboard (mande um print disto): " + texto;
+      }
+      window.__mostrarErro = mostrar;
+      window.addEventListener("error", function (e) {
+        mostrar((e.message || "erro") + (e.filename ? " — " + e.filename.split("/").pop() + ":" + e.lineno : ""));
+      });
+      window.addEventListener("unhandledrejection", function (e) {
+        mostrar(String(e.reason && (e.reason.stack || e.reason.message) || e.reason));
+      });
+      // Nada apareceu depois de 20 s: avisa (o código pode não ter carregado)
+      setTimeout(function () {
+        var s = document.getElementById("telaSenha"), p = document.getElementById("painel");
+        if (!window.__despesasCarregou) mostrar("o código do dashboard não carregou (app.js). Recarregue a página.");
+        else if (s && p && s.hidden && p.hidden) mostrar("o painel não terminou de carregar. Recarregue a página.");
+      }, 20000);
+    })();
+  </script>
 </head>
 <body>
   <header>
@@ -180,6 +209,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="app.js?v=12"></script>
+  <script type="module" src="app.js?v=13"></script>
 </body>
 </html>
