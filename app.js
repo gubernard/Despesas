@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=13";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=13";
+import { descriptografar } from "./cripto.js?v=14";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=14";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -32,7 +32,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "13";
+const VERSAO = "14";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -289,7 +289,7 @@ const fluxoPorMes = () => fluxoDe(despesas);
 function calcularPagamentos(lista) {
   const dia = hoje();
   const manual = (d, n) => d.edicao && d.edicao.pagas ? d.edicao.pagas[n] : undefined;
-  lista.forEach((d) => { delete d._parcelas; delete d.pagaParcela; delete d.pagaFatura; });
+  lista.forEach((d) => { delete d._parcelas; delete d._palavras; delete d.pagaParcela; delete d.pagaFatura; });
   const ehRecibo = (d) => !d.fatura && d.parcelas === 1 && !d.cronograma && !ehCartao(d) && principal(d) && d.valor > 0;
   const recibos = lista.filter(ehRecibo).sort((a, b) => a.data.localeCompare(b.data));
   const diasEntre = (a, b) => (new Date(a) - new Date(b)) / 864e5;
@@ -298,10 +298,29 @@ function calcularPagamentos(lista) {
   const alvos = [];
   lista.filter((d) => d.parcelas > 1 && pagaAMao(d) && principal(d)).forEach((d) =>
     parcelasDe(d).forEach((x) => { if (manual(d, x.n) !== false) alvos.push({ d, x }); }));
+  // Valor exato da parcela (do banco ou do cronograma): aceita até 0,3% de diferença.
+  // Valor estimado (total ÷ parcelas): até 1%, mas só se o comprovante citar o contrato
+  // (ex. "BYD", "BBVA"), para um gasto qualquer de valor parecido não virar pagamento.
+  const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const GENERICAS = new Set(["financiamento", "parcela", "parcelas", "pagamento", "credito", "contrato",
+    "mensalidade", "para", "com", "dos", "das", "pago", "conta", "banco", "transferencia"]);
+  const palavrasDe = (d) => (d._palavras ||= [...new Set(semAcento(`${d.local} ${d.descricao}`)
+    .split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !GENERICAS.has(w)))]);
+  const citaContrato = (r, d) => {
+    const texto = ` ${semAcento(`${r.local} ${r.descricao} ${r.observacoes}`).replace(/[^a-z0-9]+/g, " ")} `;
+    return palavrasDe(d).some((w) => texto.includes(` ${w} `));
+  };
+  const valorExato = (a) => Boolean((a.d.cronograma && a.d.cronograma[a.x.n] && a.d.cronograma[a.x.n].valor) ||
+    (a.d.valorParcela && !a.d.valorEstimado));
+  const casa = (r, a) => {
+    const dif = Math.abs(r.valor - a.x.valor);
+    return valorExato(a) ? dif <= Math.max(1, a.x.valor * 0.003)
+      : dif <= Math.max(1, a.x.valor * 0.01) && citaContrato(r, a.d);
+  };
   recibos.forEach((r) => {
     let melhor = null, menor = Infinity;
     alvos.forEach((a) => {
-      if (a.x.via || a.d === r || Math.abs(r.valor - a.x.valor) > Math.max(1, a.x.valor * 0.01)) return;
+      if (a.x.via || a.d === r || !casa(r, a)) return;
       const dias = diasEntre(r.data, a.x.dataPag);
       if (dias < -20 || dias > 10 || Math.abs(dias) >= menor) return;
       melhor = a;
