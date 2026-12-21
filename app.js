@@ -146,12 +146,22 @@ function nomeBanco(banco) {
 
 // Um gasto lançado a partir da fatura do cartão e também enviado como comprovante no grupo
 // aparece duas vezes: fica o comprovante (mesmo cartão, valor até $1 e data até 5 dias).
+// Se a fatura diz que a compra foi parcelada e o comprovante não, valem as parcelas da fatura.
 function semRepetidos(lista) {
   const dias = (a, b) => Math.abs(new Date(a) - new Date(b)) / 864e5;
   const outros = lista.filter((d) => !d.fatura);
-  return lista.filter((f) => !f.fatura || f.ancora || !outros.some((d) =>
-    d.cartao === f.cartao && d.valor !== null && f.valor !== null &&
-    Math.abs(d.valor - f.valor) <= 1 && dias(d.data, f.data) <= 5));
+  return lista.filter((f) => {
+    if (!f.fatura || f.ancora) return true;
+    const d = outros.find((o) => o.cartao === f.cartao && o.valor !== null && f.valor !== null &&
+      Math.abs(o.valor - f.valor) <= 1 && dias(o.data, f.data) <= 5);
+    if (!d) return true;
+    if (f.parcelas > 1 && d.parcelas === 1 && !d.cronograma) {
+      d.parcelas = f.parcelas;
+      d.valorParcela = f.valorParcela;
+      d.parcelasDaFatura = true;
+    }
+    return false;
+  });
 }
 
 function carregarDados(json) {
