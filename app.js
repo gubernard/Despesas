@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=13";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=13";
+import { descriptografar } from "./cripto.js?v=14";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=14";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -32,7 +32,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "13";
+const VERSAO = "14";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -146,12 +146,22 @@ function nomeBanco(banco) {
 
 // Um gasto lançado a partir da fatura do cartão e também enviado como comprovante no grupo
 // aparece duas vezes: fica o comprovante (mesmo cartão, valor até $1 e data até 5 dias).
+// Se a fatura diz que a compra foi parcelada e o comprovante não, valem as parcelas da fatura.
 function semRepetidos(lista) {
   const dias = (a, b) => Math.abs(new Date(a) - new Date(b)) / 864e5;
   const outros = lista.filter((d) => !d.fatura);
-  return lista.filter((f) => !f.fatura || f.ancora || !outros.some((d) =>
-    d.cartao === f.cartao && d.valor !== null && f.valor !== null &&
-    Math.abs(d.valor - f.valor) <= 1 && dias(d.data, f.data) <= 5));
+  return lista.filter((f) => {
+    if (!f.fatura || f.ancora) return true;
+    const d = outros.find((o) => o.cartao === f.cartao && o.valor !== null && f.valor !== null &&
+      Math.abs(o.valor - f.valor) <= 1 && dias(o.data, f.data) <= 5);
+    if (!d) return true;
+    if (f.parcelas > 1 && d.parcelas === 1 && !d.cronograma) {
+      d.parcelas = f.parcelas;
+      d.valorParcela = f.valorParcela;
+      d.parcelasDaFatura = true;
+    }
+    return false;
+  });
 }
 
 function carregarDados(json) {
