@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icone.png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <title>Despesas de Casa</title>
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=15" />
   <script>
     // Se algo der errado no carregamento, mostra o erro na tela em vez de deixar em branco
     (function () {
@@ -108,7 +108,7 @@
     <section class="painel">
       <h2>Fluxo de pagamento</h2>
       <p class="sub">Quanto vocês pagam em cada mês, por cartão. Cada compra entra na fatura
-        conforme o dia de corte do cartão, e cada parcela na fatura seguinte; o mês é o da data limite de
+        conforme o dia de corte do cartão (compra no próprio dia do corte vai para a fatura seguinte), e cada parcela na fatura seguinte; o mês é o da data limite de
         pagamento (estimada em 20 dias após o corte). Toque num mês para ver as compras de cada fatura.</p>
       <label class="check sub"><input type="checkbox" id="fluxoAnteriores" /> Mostrar meses anteriores</label>
       <div id="fluxoLegenda" class="fluxo-legenda"></div>
@@ -209,6 +209,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="app.js?v=14"></script>
+  <script type="module" src="app.js?v=15"></script>
 </body>
 </html>

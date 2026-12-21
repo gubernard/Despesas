@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=14";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=14";
+import { descriptografar } from "./cripto.js?v=15";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=15";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -32,7 +32,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "14";
+const VERSAO = "15";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -255,7 +255,9 @@ function datasBase(d, p) {
     const quando = new Date(a, m - 1 + p, Math.min(dia, ultimo));
     return { chave: chaveSemCartao(d), mes: chaveMes(quando), corte: null, vence: null, quando };
   }
-  const corte = new Date(a, m - 1 + (dia > credito.corte ? 1 : 0) + p, credito.corte);
+  // O banco fecha o extrato antes do fim do dia do corte (o BBVA emitiu o de 20/12 no dia 19):
+  // compra feita no próprio dia do corte já entra na fatura seguinte
+  const corte = new Date(a, m - 1 + (dia >= credito.corte ? 1 : 0) + p, credito.corte);
   const vence = new Date(corte.getFullYear(), corte.getMonth(), corte.getDate() + DIAS_PARA_PAGAR);
   return { chave: d.cartao, mes: chaveMes(vence), corte, vence };
 }
@@ -568,6 +570,8 @@ function renderFluxo(meses) {
         li.children[0].title = semData ? "Meses sem juros (data da compra não informada)" : "";
         const nome = d.fatura && d.descricao && d.descricao !== d.local ? `${d.local} — ${d.descricao}` : d.local;
         li.children[1].textContent = `${nome}${d.parcelas > 1 ? ` · parcela ${n}/${d.parcelas}` : ""}`;
+        // Na conferência com o extrato: o que veio do grupo (e não da fatura do banco)
+        if (f.corte && !d.fatura) li.children[1].insertAdjacentHTML("beforeend", ' <span class="tag">comprovante</span>');
         li.children[2].textContent = `${d.aMao && x.pago ? "✓ " : ""}${moeda(valor)}`;
         ul.appendChild(li);
       });
