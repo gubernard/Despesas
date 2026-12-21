@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=15";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=15";
+import { descriptografar } from "./cripto.js?v=16";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=16";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -32,7 +32,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "15";
+const VERSAO = "16";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -225,6 +225,12 @@ const ehCartao = (d) => Boolean(CARTOES_CREDITO[d.cartao]) && !["debito", "dinhe
 // Cartão de crédito e débito já são pagos na compra.
 const pagaAMao = (d) => !ehCartao(d) && d.forma !== "debito" && d.forma !== "credito";
 
+// Avança (passo 1) ou recua (passo -1) até um dia de semana
+function diaUtil(dt, passo) {
+  while (dt.getDay() === 0 || dt.getDay() === 6) dt.setDate(dt.getDate() + passo);
+  return dt;
+}
+
 // dataPag = dia em que a parcela é paga (data limite da fatura, ou a data da parcela)
 function datasDaParcela(d, p) {
   const r = datasBase(d, p);
@@ -255,9 +261,14 @@ function datasBase(d, p) {
     const quando = new Date(a, m - 1 + p, Math.min(dia, ultimo));
     return { chave: chaveSemCartao(d), mes: chaveMes(quando), corte: null, vence: null, quando };
   }
-  // O banco fecha o extrato antes do fim do dia do corte (o BBVA emitiu o de 20/12 no dia 19):
-  // compra feita no próprio dia do corte já entra na fatura seguinte
-  const corte = new Date(a, m - 1 + (dia >= credito.corte ? 1 : 0) + p, credito.corte);
+  // A compra é lançada pelo banco no dia útil seguinte, e o extrato só leva o que foi lançado
+  // até o dia do corte (se o corte cai no fim de semana, até a sexta antes). Ex.: corte de
+  // domingo 20/12: compras até quinta 17 entram; de sexta 18 em diante, na fatura seguinte.
+  // (Conferido com os extratos BBVA de nov e dez e Banamex de dez. Feriados não são considerados.)
+  const lancada = diaUtil(new Date(a, m - 1, dia + 1), 1);
+  let k = 0;
+  while (lancada > diaUtil(new Date(a, m - 1 + k, credito.corte), -1)) k++;
+  const corte = new Date(a, m - 1 + k + p, credito.corte);
   const vence = new Date(corte.getFullYear(), corte.getMonth(), corte.getDate() + DIAS_PARA_PAGAR);
   return { chave: d.cartao, mes: chaveMes(vence), corte, vence };
 }
