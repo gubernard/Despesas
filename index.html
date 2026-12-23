@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icone.png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <title>Despesas de Casa</title>
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=18" />
   <script>
     // Se algo der errado no carregamento, mostra o erro na tela em vez de deixar em branco
     (function () {
@@ -115,6 +115,17 @@
       <div id="fluxo"></div>
     </section>
 
+    <section class="painel visao">
+      <div class="visao-topo">
+        <div id="visaoGastos" class="alternar" role="group" aria-label="O que somar por categoria e por pessoa">
+          <button type="button" data-visao="comprado" aria-pressed="true">Comprado no mês</button>
+          <button type="button" data-visao="pagar" aria-pressed="false">A pagar no mês</button>
+        </div>
+        <strong id="visaoTotal"></strong>
+      </div>
+      <p id="visaoExplica" class="sub"></p>
+    </section>
+
     <div class="duas-colunas">
       <section class="painel">
         <h2>Por categoria</h2>
@@ -209,6 +220,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="app.js?v=17"></script>
+  <script type="module" src="app.js?v=18"></script>
 </body>
 </html>

@@ -32,7 +32,7 @@ GitHub Pages: data/despesas.enc  →  iPhone / iPad / Mac abrem o link e digitam
 | Falta pagar neste mês | Parcelas e compras que vencem no mês e ainda não foram pagas |
 | A pagar vs. mês anterior | Variação do "a pagar" em relação ao mês anterior (% e valor) |
 | Fluxo de pagamento | Quanto vocês pagam em cada mês, por cartão. Tocando no mês aparece cada fatura, com o corte, a data limite e as compras e parcelas que a compõem |
-| Por categoria / Por pessoa | Distribuição dos gastos do mês (`categoria`, `enviado_por`). Um contrato conta a parcela do mês, não o valor total no mês em que começou |
+| Por categoria / Por pessoa | Distribuição dos gastos do mês (`categoria`, `enviado_por`). Um contrato conta a parcela do mês, não o valor total no mês em que começou. O botão **Comprado no mês / A pagar no mês** troca a soma: em "A pagar" entram as faturas e parcelas que vencem no mês, e o total é igual ao do fluxo de pagamento. Cada aparelho lembra a escolha |
 | Lançamentos | Lista com busca e filtros. Toque num item para ver as parcelas, o cartão, o comprovante e as observações |
 
 ### Pago / não pago
