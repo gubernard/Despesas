@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=18";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=18";
+import { descriptografar } from "./cripto.js?v=19";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=19";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -15,8 +15,11 @@ const MOEDA_PRINCIPAL = "MXN";
 const CATEGORIAS = [
   "Supermercado", "Restaurantes e Delivery", "Casa e Manutenção", "Eletrônicos e Tecnologia",
   "Transporte e Combustível", "Saúde e Farmácia", "Cuidados Pessoais e Beleza", "Vestuário",
-  "Educação", "Lazer e Entretenimento", "Serviços e Assinaturas", "Pets", "Outros",
+  "Educação", "Lazer e Entretenimento", "Serviços e Assinaturas", "Pets", "Presentes",
 ];
+// Lançamento que ainda espera a resposta à pergunta do bot (ou com uma categoria que não existe mais).
+// Não é uma categoria: não dá para escolher ao editar.
+const SEM_CATEGORIA = "Sem categoria";
 
 // Cores dos cartões / formas de pagamento no fluxo (os conhecidos primeiro)
 const CORES = ["var(--serie-1)", "var(--serie-2)", "var(--serie-3)", "var(--serie-4)", "var(--serie-5)", "var(--serie-6)"];
@@ -33,7 +36,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "18";
+const VERSAO = "19";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -121,7 +124,7 @@ function normalizar(c, i, edicao) {
     dataMensagem: c.data_mensagem || "",
     local: c.local_compra || "Local não informado",
     descricao: c.descricao_compra || "",
-    categoria: CATEGORIAS.includes(c.categoria) ? c.categoria : "Outros",
+    categoria: CATEGORIAS.includes(c.categoria) ? c.categoria : SEM_CATEGORIA,
     valor: Number.isFinite(valor) ? valor : null,
     moeda: (c.moeda || MOEDA_PRINCIPAL).toUpperCase(),
     parcelas,
@@ -777,6 +780,7 @@ function preencherFiltros() {
   cat.length = 1;
   pes.length = 1;
   CATEGORIAS.forEach((c) => cat.add(new Option(c, c)));
+  if (despesas.some((d) => d.categoria === SEM_CATEGORIA)) cat.add(new Option(SEM_CATEGORIA, SEM_CATEGORIA));
   [...new Set(despesas.map((d) => d.pessoa))].sort().forEach((p) => pes.add(new Option(p, p)));
 }
 
@@ -908,12 +912,13 @@ function abrirEdicao(d) {
   const original = d.bruto;
   const atual = aplicar(original, d.edicao);
   $("edCategoria").length = 0;
+  if (!CATEGORIAS.includes(valorDoCampo(atual, "categoria"))) $("edCategoria").add(new Option("Escolha a categoria", ""));
   CATEGORIAS.forEach((c) => $("edCategoria").add(new Option(c, c)));
   CAMPOS.forEach((campo) => {
     const el = f.elements[campo];
     const v = valorDoCampo(atual, campo);
     if (el.type === "checkbox") el.checked = Boolean(v);
-    else if (campo === "categoria") el.value = CATEGORIAS.includes(v) ? v : "Outros";
+    else if (campo === "categoria") el.value = CATEGORIAS.includes(v) ? v : "";
     else if (campo === "valor_total") el.value = v === null || v === "" ? (d.valor ?? "") : v;
     else if (campo === "parcelas") el.value = Number(v) > 1 ? Math.round(Number(v)) : 1;
     else if (campo === "banco_emissor") el.value = v ? nomeBanco(v) : "";
@@ -976,7 +981,7 @@ function camposAlterados() {
   });
   const mesmo = {
     parcelas: (a) => (Number(a) > 1 ? Math.round(Number(a)) : 1),
-    categoria: (a) => (CATEGORIAS.includes(a) ? a : "Outros"),
+    categoria: (a) => (CATEGORIAS.includes(a) ? a : null),
     moeda: (a) => (a || MOEDA_PRINCIPAL).toUpperCase(),
     banco_emissor: (a) => (a ? nomeBanco(a) : null),
     valor_total: (a) => (a === null || a === undefined || a === "" ? null : Number(a)),
