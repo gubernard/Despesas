@@ -2,13 +2,14 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=17";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=17";
+import { descriptografar } from "./cripto.js?v=18";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=18";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
 const ARQUIVO_EXEMPLO = "exemplo/controle_exemplo.json";
 const CHAVE_SENHA = "despesas-dashboard-senha";
+const CHAVE_VISAO = "despesas-visao-gastos";
 const MOEDA_PRINCIPAL = "MXN";
 
 const CATEGORIAS = [
@@ -32,7 +33,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "17";
+const VERSAO = "18";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -55,6 +56,7 @@ let estadoAjustes = { ajustes: vazio(), sha: null };
 let ignorados = [];         // lançamentos que não puderam ser lidos
 const MAX_PARCELAS = 600;   // 50 anos: acima disso é erro de digitação no arquivo
 let mesSelecionado = chaveMes(new Date());
+let visaoGastos = localStorage.getItem(CHAVE_VISAO) === "pagar" ? "pagar" : "comprado"; // "Por categoria" e "Por pessoa"
 let origem = null;          // "nuvem" | "arquivo" | "exemplo"
 let senhaAtual = null;
 let ultimaCarga = 0;
@@ -221,6 +223,11 @@ function gastosDoMes(mes) {
     ? parcelasDe(d).filter((x) => x.mes === mes).map((x) => gasto(d, x.valor, true))
     : d.data.startsWith(mes) ? [gasto(d, d.valor, false)] : []);
 }
+
+// O que se paga no mês: as mesmas compras e parcelas do fluxo de pagamento, para que as
+// categorias e as pessoas somem o mesmo que "A pagar neste mês".
+const aPagarNoMes = (fluxoMes) => Object.values(fluxoMes || {}).flatMap((f) => f.itens)
+  .map(({ d, valor }) => ({ categoria: d.categoria, pessoa: d.pessoa, valor }));
 
 // Em que mês cada compra (e cada parcela) é paga.
 // Cartão de crédito com corte conhecido: a compra até o dia do corte entra na fatura
@@ -475,8 +482,17 @@ function render() {
   const parte = (nome, fn) => {
     try { fn(); } catch (err) { mostrarErro(`${nome}: ${err.message}`, err); }
   };
-  parte("Por categoria", () => renderBarras($("categorias"), agrupar(gastos, "categoria"), total));
-  parte("Por pessoa", () => renderBarras($("pessoas"), agrupar(gastos, "pessoa"), total));
+  const pagar = visaoGastos === "pagar";
+  const itens = pagar ? aPagarNoMes(fluxo[mesSelecionado]) : gastos;
+  const totalVisao = soma(itens);
+  document.querySelectorAll("#visaoGastos button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.visao === visaoGastos)));
+  $("visaoTotal").textContent = `Total ${moeda(totalVisao)}`;
+  $("visaoExplica").textContent = pagar
+    ? "O que vence no mês: faturas dos cartões (com as parcelas) e pagamentos à vista. Fecha com o fluxo de pagamento."
+    : "O que foi comprado no mês, mesmo que o cartão só cobre depois, mais as parcelas de contratos.";
+  parte("Por categoria", () => renderBarras($("categorias"), agrupar(itens, "categoria"), totalVisao));
+  parte("Por pessoa", () => renderBarras($("pessoas"), agrupar(itens, "pessoa"), totalVisao));
   parte("Lançamentos", () => renderLista(lista));
   parte("Fluxo", () => renderFluxo(fluxo));
 }
@@ -1083,6 +1099,14 @@ $("edEsquecer").addEventListener("click", () => {
 $("mesAnterior").addEventListener("click", () => { mesSelecionado = deslocarMes(mesSelecionado, -1); render(); });
 $("mesProximo").addEventListener("click", () => { mesSelecionado = deslocarMes(mesSelecionado, 1); render(); });
 ["busca", "filtroCategoria", "filtroPessoa", "filtroStatus", "fluxoAnteriores"].forEach((id) => $(id).addEventListener("input", render));
+
+$("visaoGastos").addEventListener("click", (e) => {
+  const botao = e.target.closest("button[data-visao]");
+  if (!botao) return;
+  visaoGastos = botao.dataset.visao;
+  localStorage.setItem(CHAVE_VISAO, visaoGastos);
+  render();
+});
 
 // ---------- Exportar ----------
 $("btnExportar").addEventListener("click", () => {

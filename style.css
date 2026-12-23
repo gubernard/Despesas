@@ -148,6 +148,11 @@ li.item.parcela-prevista { background: #fbfcfe; }
 .conta button { padding: .3rem .7rem; font-size: .85rem; }
 .rodape-card { display: block; margin-top: .2rem; color: var(--suave); font-size: .78rem; }
 .aviso { margin: 0; padding: .5rem .75rem; border-radius: 8px; background: #fff4e5; color: #8a4b00; font-size: .85rem; }
+.visao-topo { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; }
+.visao .sub { margin: .6rem 0 0; }
+.alternar { display: inline-flex; padding: 3px; border-radius: 8px; background: #e8eef9; }
+.alternar button { background: none; color: var(--primaria); white-space: nowrap; }
+.alternar button[aria-pressed=true] { background: var(--primaria); color: #fff; }
 .duas-colunas { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
 .duas-colunas .painel { min-width: 0; }
 
