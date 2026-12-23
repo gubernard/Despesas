@@ -2,8 +2,8 @@
 // Os dados vêm do _controle_comprovantes.json, gerado pela tarefa agendada
 // "Comprovantes Despesas Casa" no iCloud Drive. O Mac publica uma cópia
 // criptografada em data/despesas.enc; aqui ela é aberta com a senha da casa.
-import { descriptografar } from "./cripto.js?v=16";
-import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=16";
+import { descriptografar } from "./cripto.js?v=17";
+import { lerAjustes, salvarEdicao, aplicar, vazio, CAMPOS, valorDoCampo, CHAVE_TOKEN, CHAVE_PESSOA } from "./ajustes.js?v=17";
 
 const ARQUIVO_DADOS = "data/despesas.enc";
 const ARQUIVO_DATA = "data/atualizado.txt";
@@ -32,7 +32,7 @@ const FORMAS = { dinheiro: "Dinheiro", transferencia: "Transferência", debito: 
 
 // Versão do código. Ao publicar uma mudança no dashboard, aumente aqui, em versao.txt
 // e nos ?v= do index.html: os aparelhos com a versão antiga recarregam sozinhos.
-const VERSAO = "16";
+const VERSAO = "17";
 
 const $ = (id) => document.getElementById(id);
 const fmt = {};
@@ -209,6 +209,18 @@ function montar() {
 const principal = (d) => d.valor !== null && d.moeda === MOEDA_PRINCIPAL;
 const doMes = (mes) => despesas.filter((d) => d.data.startsWith(mes));
 const soma = (lista) => lista.reduce((s, d) => s + d.valor, 0);
+
+// Gastos do mês, em MXN, para o total, as categorias e as pessoas: [{ categoria, pessoa, valor, parcela }].
+// Contratos pagos à mão em parcelas (aluguel, financiamento...) contam a parcela que vence em
+// cada mês, e não o valor total no mês em que começaram. As demais compras (inclusive as
+// parceladas no cartão) contam inteiras no mês da compra.
+const ehContrato = (d) => Boolean(d.aMao) && d.parcelas > 1;
+function gastosDoMes(mes) {
+  const gasto = (d, valor, parcela) => ({ categoria: d.categoria, pessoa: d.pessoa, valor, parcela });
+  return despesas.filter(principal).flatMap((d) => ehContrato(d)
+    ? parcelasDe(d).filter((x) => x.mes === mes).map((x) => gasto(d, x.valor, true))
+    : d.data.startsWith(mes) ? [gasto(d, d.valor, false)] : []);
+}
 
 // Em que mês cada compra (e cada parcela) é paga.
 // Cartão de crédito com corte conhecido: a compra até o dia do corte entra na fatura
@@ -410,11 +422,13 @@ function coresCartoes() {
 function render() {
   $("mesAtual").textContent = nomeMes(mesSelecionado);
   const lista = doMes(mesSelecionado);
-  const emMxn = lista.filter(principal);
-  const total = soma(emMxn);
+  const gastos = gastosDoMes(mesSelecionado);
+  const total = soma(gastos);
+  const nParcelas = gastos.filter((g) => g.parcela).length;
+  const nCompras = lista.filter((d) => !(ehContrato(d) && principal(d))).length;
 
   $("totalMes").textContent = moeda(total);
-  $("totalCompras").textContent = `${lista.length} compra(s)`;
+  $("totalCompras").textContent = `${nCompras} compra(s)` + (nParcelas ? ` + ${nParcelas} parcela(s) de contrato` : "");
 
   const fluxo = fluxoPorMes();
   $("totalFluxoMes").textContent = moeda(totalDoMes(fluxo[mesSelecionado]));
@@ -461,8 +475,8 @@ function render() {
   const parte = (nome, fn) => {
     try { fn(); } catch (err) { mostrarErro(`${nome}: ${err.message}`, err); }
   };
-  parte("Por categoria", () => renderBarras($("categorias"), agrupar(emMxn, "categoria"), total));
-  parte("Por pessoa", () => renderBarras($("pessoas"), agrupar(emMxn, "pessoa"), total));
+  parte("Por categoria", () => renderBarras($("categorias"), agrupar(gastos, "categoria"), total));
+  parte("Por pessoa", () => renderBarras($("pessoas"), agrupar(gastos, "pessoa"), total));
   parte("Lançamentos", () => renderLista(lista));
   parte("Fluxo", () => renderFluxo(fluxo));
 }
