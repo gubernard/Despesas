@@ -27,12 +27,12 @@ GitHub Pages: data/despesas.enc  →  iPhone / iPad / Mac abrem o link e digitam
 
 | Seção | Conteúdo |
 |---|---|
-| Compras neste mês | Soma das compras do mês, em MXN (pela `data_compra`) |
+| Gastos neste mês | Compras do mês, em MXN (pela `data_compra`) + parcelas de contratos pagos à mão (aluguel, financiamento...) que vencem no mês |
 | A pagar neste mês | Faturas dos cartões que vencem no mês (com as parcelas) + compras à vista em dinheiro, débito ou transferência |
 | Falta pagar neste mês | Parcelas e compras que vencem no mês e ainda não foram pagas |
 | A pagar vs. mês anterior | Variação do "a pagar" em relação ao mês anterior (% e valor) |
 | Fluxo de pagamento | Quanto vocês pagam em cada mês, por cartão. Tocando no mês aparece cada fatura, com o corte, a data limite e as compras e parcelas que a compõem |
-| Por categoria / Por pessoa | Distribuição do mês (`categoria`, `enviado_por`) |
+| Por categoria / Por pessoa | Distribuição dos gastos do mês (`categoria`, `enviado_por`). Um contrato conta a parcela do mês, não o valor total no mês em que começou |
 | Lançamentos | Lista com busca e filtros. Toque num item para ver as parcelas, o cartão, o comprovante e as observações |
 
 ### Pago / não pago
