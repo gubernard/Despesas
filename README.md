@@ -78,6 +78,12 @@ Ficam em `CARTOES_CREDITO`, no começo do `app.js`: BBVA dia 20, Banamex dia 3, 
 - O mês de pagamento é o da data limite, estimada em `DIAS_PARA_PAGAR` (20) dias depois do corte. Exemplo: BBVA com corte em 20/12 vence por volta de 09/01, então conta em janeiro.
 - Compras no débito, em dinheiro ou por transferência contam no mês da compra.
 
+### Categorias
+A lista fica em `CATEGORIAS`, no começo do `app.js`, e precisa ser igual à do bot. Não existe "Outros":
+quando o bot não consegue definir a categoria, ele pergunta no grupo com a lista numerada. Até a resposta
+chegar, o lançamento aparece como **Sem categoria** (conta nos totais e pode ser filtrado); também dá para
+escolher a categoria em Editar.
+
 Valores em outras moedas e compras sem valor aparecem na lista, mas ficam fora dos totais (há um
 aviso). Quando falta a `data_compra`, usa-se a data da mensagem, com a etiqueta "data da mensagem".
 
